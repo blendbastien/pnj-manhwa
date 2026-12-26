@@ -1,227 +1,348 @@
-/* Portrait - Manhwa 3.0 — la scène à l'écran (joueurs et MJ)
-   #pm-stage = calque plein écran ; .pm-dock = pile de panneaux à la position choisie ; .pm-panel.float = panneau détaché (position en % de l'écran).
-   Un panneau = un groupe PRINCIPAL et ses sous-groupes (pages) : on clique le panneau puis la molette (ou ↑ ↓, Page préc./suiv.) fait défiler les sous-groupes.
-   Mode des sous-groupes : « libre » (chaque joueur choisit sa page) ou « imposé » (la page du MJ s'affiche chez tous).
-   Panneaux réservés à un Groupe MJ : seuls ses joueurs (et le MJ) les voient.
-   MJ : disposition PARTAGÉE (scene.panels). Joueur : PERSONNELLE (navigateur), bouton ↺ = revenir à celle du MJ. */
-import { MOD, FONT_CSS, NAME_DEFAULT, getData, getScene, setScene, updateScene, npcView, esc, prune, rootOf, descendants, pathOf, visibleFor } from "./main.js";
+/* Portrait - Manhwa 4.1 — la scène à l'écran (joueurs et MJ), façon visual novel.
+   Une rangée en bas de l'écran : par défaut les personnages se serrent (chacun prend la largeur de son image), ou emplacements fixes.
+   Chaque personnage : son image (sprite détouré conseillé) dans un cadre facultatif (arrondi, carré, science-fiction, médiéval, verre, manhwa), son reflet au sol, son nom.
+   Mode « noms seulement » : il ne reste qu'une rangée de noms, le MJ déplie / replie chaque personnage en cliquant sur son nom.
+   MJ : glisser un personnage (ou son nom) pour changer sa place, le lever bien haut pour le retirer ; déposer un acteur sur la bande du bas pour l'ajouter ;
+   clic droit sur un personnage : ses réglages en direct ; roue crantée au bout de la rangée : Paramètres. */
+import { MOD, FONT_CSS, updateData, readData, readScene, updateScene, sceneGroup, prune, npcView, ensureNpc, rootOf, visibleFor, lookOf, showOf, uid } from "./main.js";
+import { removeEverywhere } from "./manager.js";
+import { quickPanel } from "./quick.js";
+import { StyleApp } from "./style.js";
+import { cropPortrait } from "./crop.js";
+import { meta, sized, OVER } from "./sharp.js";
 
 let lastSpeakers = null;
-const LOCAL_KEY = "pnj-manhwa.local";
-const ALL = "__all";
-const clampSize = v => Math.max(28, Math.min(400, Math.round(v)));
-
-export function portraitHTML(v) {
-  const c = v.crop; const src = esc(v.img).replace(/'/g, "%27");
-  return `<img class="pm-pic" src="${src}" draggable="false" loading="lazy" style="object-position:${c.x}% ${c.y}%;${(c.z || 100) !== 100 ? `transform:scale(${c.z / 100});transform-origin:${c.x}% ${c.y}%` : ""}">`;
-}
+const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
+const RM_DY = 140;   /* lever un personnage de plus de 140 px : il est retiré de l'écran */
 
 export class Stage {
-  static local() { try { return JSON.parse(localStorage.getItem(LOCAL_KEY) || "{}") || {}; } catch (e) { return {}; } }
-  static setLocal(gid, patch) { const l = Stage.local(); l[gid] = { ...(l[gid] || {}), ...patch }; for (const k of Object.keys(l[gid])) if (l[gid][k] === undefined) delete l[gid][k]; if (!Object.keys(l[gid]).length) delete l[gid]; try { localStorage.setItem(LOCAL_KEY, JSON.stringify(l)); } catch (e) {} }
-  static resetLocal(gid) { const l = Stage.local(); if (gid) delete l[gid]; else for (const k in l) delete l[k]; try { localStorage.setItem(LOCAL_KEY, JSON.stringify(l)); } catch (e) {} Stage.refresh(); }
-  static canPersonal() { return !game.user.isGM && game.settings.get(MOD, "personalLayout"); }
-  static canEdit() { return game.user.isGM || Stage.canPersonal(); }
-  /* faire défiler les sous-groupes : MJ toujours ; joueur seulement en mode libre */
-  static canRoll(scene = getScene()) { return game.user.isGM || (scene.style.subMode || "free") !== "forced"; }
-  /* réglages personnels qui s'appliquent : rien pour le MJ ; la page seulement si la disposition personnelle est coupée ; pas de page en mode imposé */
-  static myLocal(scene = getScene()) { if (game.user.isGM) return {}; const l = Stage.local(); const pers = Stage.canPersonal(), roll = Stage.canRoll(scene);
-    for (const [k, v] of Object.entries(l)) { if (!pers) l[k] = v.sub ? { sub: v.sub } : {}; if (!roll) delete l[k].sub; } return l; }
-
+  static _preview = null;   /* réglages en cours (fenêtre Paramètres), pas encore enregistrés */
   static el() {
     let el = document.getElementById("pm-stage");
     if (!el) { el = document.createElement("div"); el.id = "pm-stage"; document.body.appendChild(el);
-      el.addEventListener("click", Stage.onClick); el.addEventListener("pointerdown", Stage.onDown);
-      el.addEventListener("wheel", Stage.onWheel, { passive: false });
-      el.addEventListener("dblclick", ev => { const h = ev.target.closest(".pm-ghead"); if (!h || !Stage.canEdit()) return; ev.preventDefault(); const gid = h.closest(".pm-panel").dataset.group;
-        if (game.user.isGM) return Stage.setPanel(gid, { pos: null }); Stage.resetLocal(gid); });
-      document.addEventListener("pointerdown", ev => { if (Stage._focus && !ev.target.closest?.(`#pm-stage .pm-panel[data-group="${Stage._focus}"]`)) Stage.setFocus(null); }, true);
-      document.addEventListener("keydown", ev => { if (!Stage._focus || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "") || document.activeElement?.isContentEditable) return;
-        if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { if (Stage.stepFocused(ev.key === "ArrowDown" ? 1 : -1)) { ev.preventDefault(); ev.stopPropagation(); } } else if (ev.key === "Escape") Stage.setFocus(null); }, true);
-      window.addEventListener("resize", foundry.utils.debounce(() => Stage.fit(), 150)); }
+      el.addEventListener("click", Stage.onClick); el.addEventListener("contextmenu", Stage.onMenu); el.addEventListener("pointerdown", Stage.onDown);
+      window.addEventListener("resize", foundry.utils.debounce(() => Stage.layout(), 120));
+      Stage.bindDrop(el); Stage.watchUI(); }
     return el;
   }
-  static panelOf(scene, id) { if (id === ALL) return scene.merged || {}; return scene.panels?.[id] || {}; }
-  static effective(id, scene, local) { const p = Stage.panelOf(scene, id); const l = local[id] || {};
-    return { pos: l.pos ?? p.pos ?? null, size: l.size ?? p.size ?? null, compact: l.compact ?? p.compact ?? (scene.style?.compact !== false), collapsed: l.collapsed ?? p.collapsed ?? false, sub: l.sub ?? p.sub ?? null,
-      personal: !!(l.pos || l.size || l.compact !== undefined || l.collapsed !== undefined || l.sub) }; }
-  static isMerged(scene, panels) { const m = scene.style.merge || "auto"; if (m === "always") return panels.length > 0; if (m === "never") return false; const n = panels.reduce((t, g) => t + g.views.length, 0); return panels.length > 1 && n > (Number(scene.style.mergeAt) || 16); }
-
-  /** panneaux visibles : un par groupe principal, ses pages = lui puis ses sous-groupes (profondeur d'abord), seulement ceux qui ont des portraits à l'écran */
-  static build(scene, data, local) {
-    if (!scene.active) return [];
-    const shown = new Map(scene.groups.map(sg => [sg.id, sg.shown || []]));
-    const roots = new Map();
-    for (const sg of scene.groups) { if (!sg.shown?.length) continue; const g = data.groups.find(x => x.id === sg.id); if (!g) continue; const r = rootOf(data, g.id) || g; if (!visibleFor(data, r)) continue; roots.set(r.id, r); }
-    const out = [];
-    for (const r of roots.values()) {
-      const pages = [{ g: r, depth: 0 }, ...descendants(data, r.id)].map(({ g, depth }) => ({ id: g.id, name: g.name, color: g.color || r.color || "", depth, path: pathOf(data, g.id), views: (shown.get(g.id) || []).map(id => npcView(id, data, scene)).filter(v => v.exists) })).filter(p => p.views.length);
-      if (!pages.length) continue;
-      const eff = Stage.effective(r.id, scene, local); let cur = pages.findIndex(p => p.id === eff.sub); if (cur < 0) cur = 0;
-      out.push({ id: r.id, name: r.name, color: r.color || "", zone: r.zone || "", font: r.font || "", pages, cur, page: pages[cur], views: pages[cur].views, allViews: pages.flatMap(p => p.views), ...eff });
-    }
-    return out;
+  /** 4.2 : l'interface bouge (barre latérale repliée ou dépliée, chat, liste des joueurs, barre de macros) : la scène se replace toute seule,
+      tout de suite puis une fois l'animation de Foundry terminée */
+  static watchUI() {
+    if (Stage._ro) return; const soon = foundry.utils.debounce(() => Stage.layout(), 60);
+    const kick = () => { soon(); clearTimeout(Stage._kickT); Stage._kickT = setTimeout(() => Stage.layout(), 450); };
+    try { Stage._ro = new ResizeObserver(kick); for (const id of ["ui-right", "sidebar", "sidebar-content", "chat-notifications", "ui-left", "players", "hotbar"]) { const e = document.getElementById(id); if (e) Stage._ro.observe(e); } } catch (e) { Stage._ro = true; }
+    for (const h of ["collapseSidebar", "changeSidebarTab", "renderSidebar", "renderPlayers"]) Hooks.on(h, kick);
   }
+  /** 4.2 : la partie vraiment dessinée d'une image (un sprite détouré a souvent du vide autour) : marges en fraction de l'image.
+      Sert au cadre (il serre le personnage, pas le fichier) et au reflet (il part des pieds, pas du bas du fichier). */
+  static bounds(src) { return meta(src).then(m => m?.bounds || null); }
+  /** 4.5 : une fois les personnages placés, chacun reçoit une copie de son image réduite pour sa taille à l'écran (voir sharp.js) */
+  static sharpen() { clearTimeout(Stage._shT); Stage._shT = setTimeout(() => { const dpr = window.devicePixelRatio || 1;
+    for (const n of document.querySelectorAll("#pm-stage .pm-row > .pm-slot:not(.leave):not(.out):not(.dn)")) { const src = n._src, nat = n._nat; if (!src || !nat) continue;
+      const ih = parseFloat(n.style.getPropertyValue("--ih")) || 0, iw = parseFloat(n.style.getPropertyValue("--iw")) || 0, os = parseFloat(n.style.getPropertyValue("--os")) || 1; if (!ih || !iw) continue;
+      const box = n.classList.contains("box"); const k = box ? Math.max(iw / nat[0], ih / nat[1]) * (parseFloat(n.style.getPropertyValue("--cz")) || 1) : Math.min(iw / nat[0], ih / nat[1]);
+      const px = Math.round(nat[1] * k * os * dpr * OVER); if (n._px === px && n._pxSrc === src) continue; n._px = px; n._pxSrc = src;
+      sized(src, px).then(u => { if (n._src !== src || n._px !== px) return; const want = u || src; for (const im of n.querySelectorAll(".pm-pic img")) if (im.getAttribute("src") !== want) im.setAttribute("src", want); }); } }, 160); }
+  static applyBounds(n, b) { if (b !== undefined) n._bbRaw = b || null; b = n.classList.contains("box") ? null : n._bbRaw; n._bb = b || null; const pc = v => `${((v || 0) * 100).toFixed(2)}%`;
+    for (const k of ["l", "t", "r", "b"]) n.style.setProperty(`--b${k}`, pc(b?.[k])); n.classList.toggle("bb", !!b && (b.l > .005 || b.t > .005 || b.r > .005 || b.b > .005)); }
+  /** 4.3 : image « en case » — soit tout le monde (mode « Rempli » : cases identiques), soit ce personnage seulement (recadré).
+      c = { x, y, z, ar } ou null. Dans une case, l'image remplit, se place en x / y, se zoome en z ; les marges du sprite ne comptent plus. */
+  static applyCrop(n, c, L = Stage.look()) {
+    const cover = L.spriteFit === "cover"; const boxed = cover || !!c; n.classList.toggle("box", boxed); n.classList.toggle("crop", !!c);
+    if (!boxed) { delete n.dataset.ar; for (const k of ["--cx", "--cy", "--cz"]) n.style.removeProperty(k); }
+    else { const o = { x: 50, y: 20, z: 100, ...(c || {}) }; n.style.setProperty("--cx", `${num(o.x, 50)}%`); n.style.setProperty("--cy", `${num(o.y, 20)}%`); n.style.setProperty("--cz", String(Math.max(.3, num(o.z, 100) / 100)));
+      n.dataset.ar = String(Math.max(.4, Math.min(1.6, (cover ? num(L.boxAR, 85) : (num(o.ar) || num(L.boxAR, 85))) / 100))); }
+    Stage.applyBounds(n);
+  }
+  /** personnages à l'écran pour ce poste (groupes réservés à un Groupe MJ : seulement ses joueurs), dans l'ordre choisi par le MJ */
+  static views(scene, data) {
+    const out = [], seen = new Set(); if (!scene.active) return out;
+    for (const sg of scene.groups) { if (!sg.shown?.length) continue; const g = data.groups.find(x => x.id === sg.id); if (!g || !visibleFor(data, g)) continue; const root = rootOf(data, g.id) || g;
+      if (showOf(data, scene, g.id) === "panels") continue;   /* 4.4 : ce groupe ne s'affiche qu'en panneau */
+      const gl = { ...(root.look || {}), ...(g.look || {}) };
+      for (const id of sg.shown) { if (seen.has(id)) continue; seen.add(id); const v = npcView(id, data, scene); if (!v.exists) continue; out.push({ v, color: g.color || root.color || "", gl }); } }
+    const ord = scene.order || []; const rank = (id, i) => { const k = ord.indexOf(id); return k < 0 ? 1e6 + i : k; };
+    return out.map((x, i) => [x, rank(x.v.id, i)]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+  }
+  static look(scene = readScene(), data = readData()) { return { ...lookOf(scene, data), ...(Stage._preview || {}) }; }
+  static preview(patch) { Stage._preview = patch ? { ...(Stage._preview || {}), ...patch } : null; Stage.refresh(); }
+  static tabH(L) { const k = num(game.settings.get(MOD, "playerScale"), 1) || 1; return L.fold ? Math.round(num(L.nmSize, 19) * k * 2.1) : 0; }
 
   static refresh() {
-    if (Stage._dragging) return;
-    const el = Stage.el(); const scene = getScene(); const data = getData(); const isGM = game.user.isGM; const st = scene.style;
-    const local = Stage.myLocal(scene);
-    let groups = Stage.build(scene, data, local);
-    if (!groups.length) { el.classList.remove("on"); el.innerHTML = ""; lastSpeakers = null; Stage.paintPreview(scene.active ? "Aucun portrait à l'écran." : "Scène masquée — rien n'est affiché aux joueurs."); return; }
-    const zoned = groups.filter(g => g.zone && g.zone !== scene.position), free = groups.filter(g => !g.zone || g.zone === scene.position);
-    const merged = Stage.isMerged(scene, free);
-    if (merged) { groups = [{ id: ALL, name: scene.title || "Scène", sections: free, views: free.flatMap(g => g.views), pages: null, ...Stage.effective(ALL, scene, local) }, ...zoned]; }
-    const scale = game.settings.get(MOD, "playerScale") || 1; const roll = Stage.canRoll(scene);
-    const nm = { ...NAME_DEFAULT, ...(st.nm || {}) };
-    el.className = `on pos-${scene.position} frame-${st.frame} ratio-${st.ratio} name-${st.names} font-${st.font} nmbg-${nm.bg} nmw-${nm.w} nms-${nm.size}${nm.bg !== "auto" || nm.tc !== NAME_DEFAULT.tc ? " nmtc" : ""}${st.theme ? ` theme-${st.theme}` : ""}${st.bg ? " with-bg" : ""}${st.dim && groups.some(g => (g.sections ? g.sections.flatMap(x => x.views) : g.views).some(v => v.speaker)) ? " has-speaker" : ""}${isGM ? " gm" : " player"}${st.groups ? " with-groups" : ""}${merged ? " merged" : ""}${Stage.canEdit() ? " editable" : ""}${roll ? " can-roll" : ""}`;
-    el.style.cssText = `--pm-nbg:${nm.bgc};--pm-ntc:${nm.tc};${st.theme ? "" : `--pm-acc:${st.accent};`}--pm-bw:${st.border}px;--pm-radius:${st.radius}px;--pm-gap:${st.gap}px;--pm-base:${Math.round(scene.size * scale)}px`;
-    const card = v => `<div class="pm-card${v.speaker ? " speaker" : ""}${v.hidePortrait ? " masked" : ""}${v.revealed ? "" : " unknown"}" data-id="${v.id}" title="${isGM ? esc(v.realName) : ""}"${v.cat ? ` style="--pm-cc:${esc(v.cat.color)};${v.cat.font && FONT_CSS[v.cat.font] ? `--pm-nfont:${FONT_CSS[v.cat.font]};` : ""}"` : ""}><div class="pm-frame"><div class="pm-img">${portraitHTML(v)}</div><div class="pm-mask"><i class="fa-solid fa-question"></i></div><div class="pm-name"><span>${esc(v.name)}</span></div></div></div>`;
-    /* bandeau des sous-groupes : la page affichée est allumée ; ↑ ↓ pour défiler */
-    /* bas du panneau, sobre : le nom des sous-groupes en petit, celui affiché allumé (molette au survol pour changer) */
-    const subs = g => { if (!(g.pages?.length > 1)) return ""; const N = g.pages.length, W = 2;   /* au plus 5 noms autour de celui affiché, et le compteur */
-      const idx = N <= 2 * W + 1 ? g.pages.map((_, i) => i) : Array.from({ length: 2 * W + 1 }, (_, k) => (g.cur - W + k + N) % N);
-      return `<nav class="pm-subs" title="${roll ? "Molette sur le panneau pour changer de sous-groupe" : "Le MJ choisit le sous-groupe affiché"}">${idx.map(i => { const p = g.pages[i]; return `<a data-pm="page" data-page="${p.id}" class="pg${i === g.cur ? " on" : ""}${roll ? "" : " ro"}" style="--pm-pc:${esc(p.color || g.color || "var(--pm-acc)")}">${esc(p.depth ? p.name : g.name)}</a>`; }).join("<i class=\"sep\">·</i>")}${N > 2 * W + 1 ? `<em class="pm-pgn">${g.cur + 1}/${N}</em>` : ""}</nav>`; };
-    const panel = g => {
-      const size = clampSize((g.size ?? scene.size) * scale);
-      const ctl = "";   /* 3.2.2 : plus de barre d'outils sur le titre — on le saisit pour déplacer ; double-clic = remettre en place ; réglages dans la fenêtre de gestion */
-      const pageTitle = false && g.page && g.page.depth ? `<div class="pm-pageh"><i class="fa-solid fa-layer-group"></i>${g.page.path.slice(1).map(esc).join(" <i class='fa-solid fa-angle-right'></i> ")}</div>` : "";
-      const body = g.sections && st.separators && !g.collapsed
-        ? g.sections.map(sec => `<div class="pm-sec" data-group="${sec.id}"${sec.color ? ` style="--pm-gc:${esc(sec.color)}"` : ""}><div class="pm-sech">${esc(sec.page?.depth ? sec.page.path.join(" › ") : sec.name)}<span>${sec.views.length}</span></div><div class="pm-row">${sec.views.map(card).join("")}</div>${subs(sec)}</div>`).join("")
-        : `${pageTitle}<div class="pm-row" data-k="${esc(g.page?.id || "")}">${g.views.map(card).join("")}</div>${subs(g)}`;
-      const n = g.allViews ? g.allViews.length : g.views.length;
-      return `<section class="pm-panel${g.collapsed ? " collapsed" : ""}${g.compact ? " compact" : ""}${g.pos ? " float" : ""}${g.personal ? " personal" : ""}${g.sections ? " all" : ""}${g.color ? " tinted" : ""}${g.pages?.length > 1 ? " has-subs" : ""}${Stage._focus === g.id ? " focus" : ""}" data-group="${g.id}" style="--pm-sz:${size}px;${g.color ? `--pm-gc:${esc(g.color)};` : ""}${g.font && FONT_CSS[g.font] ? `--pm-gfont:${FONT_CSS[g.font]};` : ""}${g.pos ? `left:${g.pos.x}%;top:${g.pos.y}%;` : ""}${g.pages?.length > 1 ? `--pm-maxn:${Math.max(...g.pages.map(p => p.views.length))};` : ""}">
-        <header class="pm-ghead" title="${Stage.canEdit() ? "Glisser pour déplacer · double-clic : remettre en place" : ""}"><i class="fa-solid fa-grip-lines grip"></i><span class="gn">${esc(g.name)}</span><span class="gc">${n}</span>${ctl}</header>
-        <div class="pm-body">${body}</div></section>`;
-    };
-    const docked = groups.filter(g => !g.pos), floating = groups.filter(g => g.pos);
-    const zoneOf = g => (g.id !== ALL && g.zone) || scene.position; const zones = [...new Set(docked.map(zoneOf))];
-    el.innerHTML = zones.map(z => `<div class="pm-dock at-${z}">${z === scene.position && scene.title && !merged ? `<div class="pm-title">${esc(scene.title)}</div>` : ""}${docked.filter(g => zoneOf(g) === z).map(panel).join("")}</div>`).join("") + floating.map(panel).join("");
-    /* roulement : dès que la page d'un panneau change (molette, MJ, autre poste), les portraits arrivent en tambour — vers le bas = suivant, vers le haut = précédent */
-    const LP = Stage._lastPage ||= new Map();
-    for (const g of groups.flatMap(x => x.sections || [x])) { if (!g.pages) continue; const prev = LP.get(g.id); LP.set(g.id, { id: g.page.id, i: g.cur });
-      if (!prev || prev.id === g.page.id) continue; let d = Stage._rolled?.id === g.id ? Stage._rolled.d : (g.cur > prev.i ? 1 : -1);
-      const row = el.querySelector(`.pm-panel[data-group="${g.id}"] .pm-row, .pm-sec[data-group="${g.id}"] .pm-row`); if (!row) continue;
-      row.classList.add(d > 0 ? "roll-down" : "roll-up"); row.querySelectorAll(".pm-card").forEach((c, i) => c.style.setProperty("--ri", i)); }
-    Stage._rolled = null;
-    Stage._fitOn = st.fit !== false; Stage.fit(); Stage.paintPreview();
-    const sig = scene.speakers.join(",");
-    if (lastSpeakers !== null && sig !== lastSpeakers && scene.speakers.length) Stage.ding();
-    lastSpeakers = sig;
+    const el = Stage.el(); const scene = readScene(), data = readData(); const L = Stage.look(scene, data); const views = Stage.views(scene, data); const isGM = game.user.isGM;
+    const k = num(game.settings.get(MOD, "playerScale"), 1) || 1; const fold = !!L.fold;
+    el.className = `on${isGM ? " gm" : ""}${L.mirror ? " mirror" : ""}${L.nmPlate ? " plate" : ""} nm-${fold ? "tab" : L.nmPos} fit-${L.spriteFit}${L.nmOthers || fold ? "" : " nm-spk-only"}${fold ? " fold" : ""}`;
+    const v = { h: `${(num(L.slotH, 64) * k).toFixed(2)}vh`, y: `${Math.max(0, num(L.y))}px`, side: `${num(L.side, 72)}px`, r: `${num(L.radius, 14)}px`,
+      frw: `${num(L.frW, 2)}px`, frc: L.frColor || "#bfe6ff", frop: num(L.frOp, 85) / 100, frglow: num(L.frGlow, 30) / 100, frbg: num(L.frBg, 0) / 100,
+      mop: num(L.mirrorOp, 22) / 100, mh: `${L.mirror && !fold ? num(L.mirrorH, 9) : 0}%`, sy: `${num(L.spriteY)}px`, tab: `${Stage.tabH(L)}px`,
+      sink: `${num(L.sink, 9)}%`, op: num(L.op, 45) / 100, iop: num(L.idleOp, 100) / 100, dim: (1 - num(L.dim, 30) / 100).toFixed(2), sc: num(L.sc, 96) / 100, glow: num(L.glow, 45) / 100, acc: L.accent, dur: `${num(L.dur, 450)}ms`,
+      nf: FONT_CSS[L.nmFont] || FONT_CSS.sans, ns: `${Math.round(num(L.nmSize, 19) * k)}px`, nc: L.nmColor, nop: num(L.nmOp, 100) / 100, nx: `${num(L.nmX)}px`, ny: `${num(L.nmY)}px` };
+    el.style.cssText = Object.entries(v).map(([a, b]) => `--pm-${a}:${b}`).join(";");
+    let row = el.querySelector(":scope > .pm-row"); if (!row) { row = document.createElement("div"); row.className = "pm-row"; el.appendChild(row); }
+    if (isGM && !el.querySelector(":scope > .pm-drop")) { const dz = document.createElement("div"); dz.className = "pm-drop"; dz.innerHTML = `<i class="fa-solid fa-user-plus"></i><span>Déposer ici pour afficher à l'écran</span>`; el.appendChild(dz); }
+    let tools = el.querySelector(":scope > .pm-tools");
+    if (isGM && !tools) { tools = document.createElement("a"); tools.className = "pm-tools"; tools.innerHTML = `<i class="fa-solid fa-gear"></i>`; el.appendChild(tools); }
+    const anySpk = views.some(x => x.v.speaker); const up = new Set(scene.up || []);
+    const have = new Map([...row.querySelectorAll(":scope > .pm-slot:not(.leave)")].map(n => [n.dataset.id, n]));
+    views.forEach(({ v: p, color, gl }, i) => {
+      let n = have.get(p.id);
+      if (!n) { n = document.createElement("div"); n.className = "pm-slot enter"; n.dataset.id = p.id;
+        n.innerHTML = `<div class="pm-fig"><span class="pm-pic"><img class="pm-spr" draggable="false" alt=""></span><span class="pm-pic pm-rpic"><img class="pm-ref" draggable="false" alt=""></span><i class="pm-frm"></i>${isGM ? `<a class="pm-crop"><i class="fa-solid fa-crop-simple"></i></a>` : ""}</div><div class="pm-nm"><i class="pm-chev fa-solid fa-chevron-up"></i><span></span></div>`;
+        n.querySelector(".pm-spr").addEventListener("load", e => { const im = e.currentTarget; if (im.getAttribute("src") !== n._src) return; const w = im.naturalWidth, h = im.naturalHeight; if (!w || !h) return; n._nat = [w, h]; Stage.layout(); }); setTimeout(() => n.classList.remove("enter"), 40); }
+      have.delete(p.id);
+      const src = String(p.sprite || p.img || "").replace(/'/g, "%27");
+      if (n._src !== src) { n._src = src; n._nat = null; n._px = 0; for (const im of n.querySelectorAll(".pm-pic img")) im.setAttribute("src", src); }
+      if (n._bbSrc !== src) { n._bbSrc = src; Stage.applyBounds(n, null); Stage.bounds(src).then(b => { if (n._bbSrc !== src || !b) return; Stage.applyBounds(n, b); if (!n.classList.contains("box")) Stage.layout(); }); }
+      const nm = n.querySelector(".pm-nm span"); if (nm.textContent !== p.name) nm.textContent = p.name; n.dataset.nm = p.name;
+      const o = p.look || {};
+      n.classList.toggle("spk", !anySpk || p.speaker); n.classList.toggle("idle", !anySpk); n.classList.toggle("off", anySpk && !p.speaker); n.classList.toggle("talk", !!p.speaker);
+      n.classList.toggle("masked", !!p.hidePortrait); n.classList.toggle("unknown", !p.revealed); n.classList.toggle("sprite", !!p.hasSprite); n.classList.toggle("noname", !!o.noName && !fold);
+      n.classList.toggle("dn", fold && !up.has(p.id));
+      n.dataset.slot = num(o.slot) > 0 ? String(num(o.slot)) : "";
+      n.dataset.fr = o.frame || gl.frame || L.frame || "none";
+      Stage.applyCrop(n, o.crop && typeof o.crop === "object" ? o.crop : null, L);
+      n.style.setProperty("--gc", color || "var(--pm-acc)");
+      n.style.setProperty("--ox", `${num(o.x)}px`); n.style.setProperty("--oy", `${num(o.y)}px`); n.style.setProperty("--os", String(num(o.scale, 100) / 100));
+      if (o.nmColor) n.style.setProperty("--nc", o.nmColor); else n.style.removeProperty("--nc");
+      const fc = o.frColor || gl.frColor; if (fc) n.style.setProperty("--frc", fc); else n.style.removeProperty("--frc");
+      if (row.children[i] !== n) row.insertBefore(n, row.children[i] || null);
+    });
+    for (const n of have.values()) { n.classList.add("leave"); n.classList.remove("spk", "off", "talk"); setTimeout(() => { n.remove(); Stage.layout(); }, num(L.dur, 450) + 80); }
+    el.classList.toggle("has", views.length > 0);
+    Stage.hotbar(views.length > 0);
+    if (!views.length && !isGM) { clearTimeout(Stage._off); Stage._off = setTimeout(() => { if (!el.querySelector(".pm-slot:not(.leave)")) el.classList.remove("on"); }, num(L.dur, 450) + 120); }
+    Stage.layout(L);
+    const sig = scene.speakers.join(","); if (lastSpeakers !== null && sig !== lastSpeakers && scene.speakers.length) Stage.ding(); lastSpeakers = sig;
   }
-  /* aperçu dans la fenêtre de gestion (plein écran) : copie conforme de la scène, à plat et réduite */
-  static paintPreview(empty = "") { const pv = document.getElementById("pm-preview"); if (!pv) return; const el = document.getElementById("pm-stage");
-    if (empty || !el?.innerHTML) { pv.className = "empty"; pv.innerHTML = `<p class="pm-pv-empty">${empty || "Aucun portrait à l'écran."}</p>`; return; }
-    pv.className = el.className + " pv"; pv.style.cssText = el.style.cssText; pv.innerHTML = el.innerHTML; pv.querySelectorAll(".pm-ctl").forEach(x => x.remove());
-    /* tout doit tenir dans l'aperçu, même avec beaucoup de PNJ : on réduit l'échelle */
-    requestAnimationFrame(() => Stage.fitPreview(pv));
-    /* 3.4.2 : fenêtre réduite puis rouverte (ou redimensionnée) → on recalcule l'échelle quand l'aperçu retrouve sa taille */
-    const wrap = pv.parentElement; if (wrap && Stage._pvWrap !== wrap) { Stage._pvRO?.disconnect(); Stage._pvWrap = wrap; Stage._pvRO = new ResizeObserver(() => { clearTimeout(Stage._pvT); Stage._pvT = setTimeout(() => { const p = document.getElementById("pm-preview"); if (p && p.parentElement === wrap) Stage.fitPreview(p); }, 60); }); Stage._pvRO.observe(wrap); } }
-  static fitPreview(pv) { const wrap = pv?.parentElement; if (!wrap || pv.classList.contains("empty")) return; if (wrap.clientWidth < 80 || wrap.clientHeight < 60) return; /* fenêtre réduite ou cachée : rien à mesurer */
-    pv.style.zoom = "1"; const kids = [...pv.children]; if (!kids.length) return;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const k of kids) { const r = k.getBoundingClientRect(); if (!r.width && !r.height) continue; x0 = Math.min(x0, r.left); y0 = Math.min(y0, r.top); x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom); }
-    if (!Number.isFinite(x0)) return; const W = wrap.clientWidth - 30, H = wrap.clientHeight - 34; const z = Math.min(1, W / Math.max(1, x1 - x0), H / Math.max(1, y1 - y0)); pv.style.zoom = String(Math.max(0.12, z).toFixed(3)); }
-  /* ajustement automatique : réduit la pile (facteur commun) jusqu'à ce qu'elle tienne dans la zone libre ; compacte en dessous de 70 % */
-  static fit() { const el = document.getElementById("pm-stage"); if (!el) return; el.querySelectorAll(".pm-panel.float").forEach(p => Stage.fitFloat(p)); el.querySelectorAll(".pm-dock").forEach(d => Stage.fitDock(d)); Stage.clampFloats(el); }
-  /* panneau détaché : il se réduit aussi pour tenir dans l'écran */
-  static fitFloat(p) { const sb = document.getElementById("sidebar"); const sbw = sb && sb.offsetWidth > 60 ? sb.offsetWidth : 48;
-    const availW = Math.max(240, window.innerWidth - sbw - 80), availH = Math.max(160, window.innerHeight - 110);
-    p.style.setProperty("--pm-availw", `${availW}px`); p.style.setProperty("--pm-fit", "1"); Stage.reserve(p); if (!Stage._fitOn) return; let fit = 1;
-    for (let i = 0; i < 10; i++) { Stage.reserve(p); const r = p.getBoundingClientRect(); const k = Math.min(availW / r.width, availH / r.height); if (k >= 0.995) break;
-      fit = Math.max(0.25, fit * Math.max(0.55, k * 0.98)); p.style.setProperty("--pm-fit", fit.toFixed(3)); if (fit <= 0.25) break; } }
-  /* un panneau à sous-groupes garde la taille de son plus grand sous-groupe (largeur ET hauteur) : les cadres ne bougent pas d'une page à l'autre */
-  static reserve(root) { root.querySelectorAll(".pm-panel.has-subs").forEach(p => { const row = p.querySelector(".pm-row"); const c = row?.querySelector(".pm-card"); if (!row || !c) return; row.style.minHeight = "";
-    const maxn = Number(getComputedStyle(p).getPropertyValue("--pm-maxn")) || 1; const gap = parseFloat(getComputedStyle(row).columnGap) || 0; const cw = c.offsetWidth + gap, ch = c.offsetHeight;
-    const per = Math.max(1, Math.floor((row.clientWidth + gap) / cw)); const rows = Math.ceil(maxn / per); row.style.minHeight = `${rows * ch + (rows - 1) * (parseFloat(getComputedStyle(row).rowGap) || 0)}px`; }); }
-  /* un panneau détaché ne sort jamais de l'écran (sinon impossible de le rattraper) */
-  static clampFloats(el) { const sb = document.getElementById("sidebar"); const maxR = window.innerWidth - (sb && sb.offsetWidth > 60 ? sb.offsetWidth : 10) - 6;
-    el.querySelectorAll(".pm-panel.float").forEach(p => { const r = p.getBoundingClientRect(); if (r.right > maxR) p.style.left = `${Math.max(4, maxR - r.width)}px`; if (r.left < 0) p.style.left = "4px"; if (r.bottom > window.innerHeight - 4) p.style.top = `${Math.max(4, window.innerHeight - r.height - 4)}px`; if (r.top < 0) p.style.top = "4px"; }); }
-  static fitDock(dock) {
-    const sb = document.getElementById("sidebar"); const sbw = sb && sb.offsetWidth > 60 ? sb.offsetWidth : 48;
-    const pos = [...dock.classList].find(c => c.startsWith("at-"))?.slice(3) || "bottom";
-    const side = pos === "left" || pos === "right";
-    const availW = side ? Math.max(200, (window.innerWidth - sbw) * 0.32) : Math.max(240, window.innerWidth - 90 - sbw - 30), availH = Math.max(160, window.innerHeight - (pos === "bottom" ? 96 : 20) - (side ? 40 : 70));
-    dock.style.setProperty("--pm-availw", `${availW}px`); dock.style.setProperty("--pm-fit", "1"); dock.classList.remove("auto-compact"); Stage.reserve(dock);
-    if (!Stage._fitOn) return;
-    let fit = 1;
-    Stage.reserve(dock);
-    for (let i = 0; i < 10; i++) {
-      Stage.reserve(dock); const r = dock.getBoundingClientRect(); const k = Math.min(availW / r.width, availH / r.height);
-      if (k >= 0.995) break;
-      fit = Math.max(0.25, fit * Math.max(0.55, k * 0.98)); dock.style.setProperty("--pm-fit", fit.toFixed(3));
-      dock.classList.toggle("auto-compact", fit < 0.7);
-      if (fit <= 0.25) break;
+  /** limite à droite (px depuis le bord droit) : rien sous le chat ni sous la barre latérale */
+  static rightLimit() {
+    const W = innerWidth; let left = W; const ur = document.getElementById("ui-right")?.getBoundingClientRect(); if (ur?.width && ur.left > W / 2) left = Math.min(left, ur.left);
+    const sb = document.getElementById("sidebar")?.getBoundingClientRect(); if (sb?.width && sb.left > W / 2) left = Math.min(left, sb.left);
+    if (left >= W) left = W - 48; return Math.round(W - left + 10);
+  }
+  /** place les personnages : serrés (par défaut) ou emplacements fixes. Ceux qui n'ont pas la place vont dans la colonne de droite (petits carrés). */
+  static layout(L = null) {
+    const el = document.getElementById("pm-stage"); const row = el?.querySelector(".pm-row"); if (!row) return; L ||= Stage.look();
+    const gap = L.layout === "slots" ? Math.max(0, num(L.gap, 16)) : num(L.gap, 16);
+    const kids = [...row.querySelectorAll(":scope > .pm-slot:not(.leave)")];
+    el.querySelector(":scope > .pm-overflow")?.remove();
+    const tab = Stage.tabH(L);
+    /* noms seulement : la rangée de noms se pose au-dessus de la barre de macros pour rester cliquable */
+    const base = Stage.rightLimit(); el.style.setProperty("--pm-rlim", `${base}px`); el.style.setProperty("--pm-right", `${base}px`);
+    /* 4.3 : toute barre de l'interface posée en bas sous la rangée (macros, outils de la fiche…) soulève la rangée ENTIÈRE, personnages compris :
+       avant, seuls les noms gênés montaient, à des hauteurs différentes, par-dessus le bas des portraits */
+    let lift = 0; if (L.fold) { const H = innerHeight; const r0 = row.getBoundingClientRect(); for (let x = r0.left + 12; x < r0.right - 8; x += 48) { const b = Stage.blockerAt(x, H - 6); if (b && b.top > H * 0.5) lift = Math.max(lift, H - b.top + 4); } }
+    el.style.setProperty("--pm-lift", `${Math.round(lift)}px`);
+    if (!row.clientWidth) return;
+    let res = L.layout === "slots" ? Stage.fitSlots(L, row, kids, gap, tab) : Stage.fitCompact(L, row, kids, gap, tab);
+    if (res.out.length) { el.style.setProperty("--pm-right", `${base + Stage.COLW + 12}px`); res = L.layout === "slots" ? Stage.fitSlots(L, row, kids, gap, tab) : Stage.fitCompact(L, row, kids, gap, tab); }
+    const out = new Set(res.out);
+    for (const kk of kids) { kk.classList.toggle("out", out.has(kk)); kk.classList.remove("over"); }
+    for (const v of res.vis) { const kk = v.n; const os = parseFloat(kk.style.getPropertyValue("--os")) || 1;
+      kk.style.left = `${v.left.toFixed(1)}px`; kk.style.width = `${v.width.toFixed(1)}px`;
+      kk.style.setProperty("--ih", `${v.ih.toFixed(1)}px`); kk.style.setProperty("--iw", `${v.iw.toFixed(1)}px`); kk.style.setProperty("--nt", `${Math.max(0, res.figH - v.ih * os * (1 - (kk._bb?.t || 0))).toFixed(1)}px`); }
+    /* place pour chaque nom = jusqu'à mi-chemin de ses voisins : un nom trop long est raccourci (…) au lieu d'empiéter */
+    const avail = row.clientWidth; const cs = res.vis.map(v => v.left + v.width / 2);
+    res.vis.forEach((v, i) => { const lb = i ? (cs[i - 1] + cs[i]) / 2 : 0; const rb = i < cs.length - 1 ? (cs[i] + cs[i + 1]) / 2 : avail; v.n.style.setProperty("--nw", `${(L.fold ? Math.max(40, v.width) : Math.max(40, 2 * Math.min(cs[i] - lb, rb - cs[i]) - 8)).toFixed(0)}px`); });
+    Stage._vis = res.vis.map(v => v.n.dataset.id);
+    Stage.renderCol(el, res.out, L); Stage.sharpen();
+    Stage.placeTools(el, row, res.vis.map(v => v.n));
+    Stage.clampNames(); clearTimeout(Stage._clampT); Stage._clampT = setTimeout(() => Stage.clampNames(), num(L.dur, 450) + 80);
+  }
+  static COLW = 64;
+  /** la barre de macros de Foundry disparaît au profit de Portrait (réglage « Barre de macros de Foundry ») */
+  static hotbar(any) {
+    const get = (k, d) => { try { return game.settings.get(MOD, k) ?? d; } catch (e) { return d; } };
+    const mode = get("hideHotbar", "auto") || "auto"; 
+    const hide = mode === "always" || (mode === "auto" && any);
+    /* 4.2 : la liste des joueurs (en bas à gauche) passait sur les personnages placés à gauche : même règle que la barre de macros */
+    const pm = get("hidePlayers", "auto") || "auto"; const hideP = pm === "always" || (pm === "auto" && any);
+    const B = document.body.classList; if (B.contains("pm-nohotbar") === hide && B.contains("pm-noplayers") === hideP) return;
+    B.toggle("pm-nohotbar", hide); B.toggle("pm-noplayers", hideP); setTimeout(() => { Stage.layout(); }, 30);
+  }
+  /** ordre de priorité pour avoir une place : les orateurs d'abord, puis l'ordre choisi */
+  static priority(kids) { return [...kids.filter(k => k.classList.contains("talk")), ...kids.filter(k => !k.classList.contains("talk"))]; }
+  static ratio(kk) { if (kk.dataset.ar) return Number(kk.dataset.ar) || 0.85; return kk._nat ? kk._nat[0] / kk._nat[1] : 0.55; }
+  /* serrés : chacun prend la largeur de son image à la hauteur choisie ; trop large : tous rapetissent ensemble (jusqu'à 55 %) ;
+     au-delà, les derniers vont dans la colonne. Mode noms seulement : un personnage replié ne prend que la largeur de son nom. */
+  static fitCompact(L, row, kids, gap, tab = 0) {
+    const avail = row.clientWidth; const H0 = row.clientHeight; const mh = L.mirror && !L.fold ? H0 * num(L.mirrorH, 9) / 100 : 0; const figH = Math.max(10, H0 - mh - tab); const minIh = figH * 0.55;
+    /* 4.3 : un nom très long ne prend plus toute la place : au-delà de 12 fois la taille des lettres il est raccourci (…) */
+    const cap = Math.round(num(L.nmSize, 19) * (num(game.settings.get(MOD, "playerScale"), 1) || 1) * 12);
+    const info = new Map(kids.map(kk => { const dn = kk.classList.contains("dn"); const sp = kk.querySelector(".pm-nm span"), ch = kk.querySelector(".pm-chev"); const tw = L.fold ? Math.min(cap, Math.ceil((sp?.scrollWidth || 80) + (ch?.offsetWidth ? ch.offsetWidth + 8 : 0) + 14)) : 0; return [kk, { dn, tw, r: dn ? 0 : Stage.ratio(kk) }]; }));
+    const minW = kk => { const o = info.get(kk); return o.dn ? o.tw : Math.max(o.r * minIh, o.tw); };
+    const keep = new Set(); let used = 0;
+    for (const kk of Stage.priority(kids)) { const w = minW(kk); const add = (keep.size ? gap : 0) + w; if (keep.size && used + add > avail) break; keep.add(kk); used += add; }
+    const vis = kids.filter(kk => keep.has(kk)); const out = kids.filter(kk => !keep.has(kk)); const n = vis.length; if (!n) return { vis: [], out, figH };
+    const fixed = vis.reduce((t, kk) => t + (info.get(kk).dn ? info.get(kk).tw : 0), 0); const sumR = vis.reduce((t, kk) => t + info.get(kk).r, 0);
+    const room = avail - gap * (n - 1) - fixed; let ih = figH; if (sumR && sumR * ih > room) ih = Math.max(minIh, room / sumR);
+    const w = vis.map(kk => { const o = info.get(kk); return o.dn ? o.tw : Math.min(avail, Math.max(o.r * ih, o.tw)); });
+    const total = w.reduce((t, x) => t + x, 0) + gap * (n - 1);
+    let x = L.align === "left" ? 0 : L.align === "right" ? avail - total : (avail - total) / 2; x = Math.max(0, Math.min(x, avail - total)) || 0;
+    const res = vis.map((kk, i) => { const o = info.get(kk); const v = { n: kk, left: x, width: w[i], ih, iw: o.dn ? w[i] : Math.min(w[i], o.r * ih) }; x += w[i] + gap; return v; });
+    return { vis: res, out, figH };
+  }
+  /* emplacements fixes : nombre = largeur disponible / (largeur + écart), ou nombre fixé ; un personnage peut avoir son emplacement fixe ;
+     même hauteur pour tous (la plus grande qui laisse chacun dans 1,35 × la largeur de son emplacement) ; ceux sans emplacement vont dans la colonne */
+  static fitSlots(L, row, kids, gap, tab = 0) {
+    const k = num(game.settings.get(MOD, "playerScale"), 1) || 1; const avail = row.clientWidth; let w = Math.max(60, num(L.slotW, 300) * k);
+    const N = num(L.count) > 0 ? Math.max(1, Math.round(num(L.count))) : Math.max(1, Math.floor((avail + gap) / (w + gap)));
+    if (w * N + gap * (N - 1) > avail) w = Math.max(40, (avail - gap * (N - 1)) / N);
+    const idx = new Map(); const used = new Set();
+    for (const kk of kids) { const sl = Number(kk.dataset.slot) || 0; if (sl > 0 && sl <= N && !used.has(sl - 1)) { idx.set(kk, sl - 1); used.add(sl - 1); } }
+    const anyFixed = used.size > 0; let free = 0;
+    for (const kk of Stage.priority(kids)) { if (idx.has(kk)) continue; while (free < N && used.has(free)) free++; if (free >= N) break; idx.set(kk, free); used.add(free); }
+    if (!anyFixed) { const ordered = kids.filter(kk => idx.has(kk)); ordered.forEach((kk, i) => idx.set(kk, i)); }
+    const vis = kids.filter(kk => idx.has(kk)); const out = kids.filter(kk => !idx.has(kk));
+    const cols = anyFixed ? N : vis.length; const total = cols * w + gap * Math.max(0, cols - 1);
+    const x0 = Math.max(0, L.align === "left" ? 0 : L.align === "right" ? avail - total : (avail - total) / 2);
+    const H = row.clientHeight; const mh = L.mirror && !L.fold ? H * num(L.mirrorH, 9) / 100 : 0; const figH = H - mh - tab;
+    /* image entière : même hauteur pour tous ; en case (Rempli ou recadré) : la case tient dans l'emplacement en gardant sa forme */
+    let common = figH; for (const kk of vis) if (!kk.dataset.ar) common = Math.min(common, (w * 1.35) / Stage.ratio(kk));
+    const res = vis.map(kk => { const ar = Number(kk.dataset.ar) || 0; const ih = Math.min(ar ? figH : common, w / (ar || Stage.ratio(kk))); return { n: kk, left: x0 + idx.get(kk) * (w + gap), width: w, ih, iw: Math.min(w, ih * (ar || Stage.ratio(kk))) }; });
+    return { vis: res, out, figH };
+  }
+  /** colonne de droite : un petit carré par personnage qui n'a pas de place dans la rangée (clic : le faire entrer, glisser : choisir sa place) */
+  static renderCol(el, out, L) {
+    let col = el.querySelector(":scope > .pm-col");
+    if (!out.length) { col?.remove(); return; }
+    if (!col) { col = document.createElement("div"); col.className = "pm-col"; el.appendChild(col);
+      /* molette : fait défiler la colonne (et ne zoome pas la carte) */
+      col.addEventListener("wheel", e => { if (col.scrollHeight <= col.clientHeight) return; e.preventDefault(); e.stopPropagation(); col.scrollTop += e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY; }, { passive: false }); }
+    const isGM = game.user.isGM; const have = new Map([...col.children].map(c => [c.dataset.id, c])); const ids = out.map(kk => kk.dataset.id);
+    out.forEach((kk, i) => { const id = kk.dataset.id; let q = have.get(id);
+      if (!q) { q = document.createElement("a"); q.className = "pm-sq"; q.dataset.id = id; q.innerHTML = `<img draggable="false" alt=""><i class="fa-solid fa-microphone"></i>`; }
+      have.delete(id); const src = kk._src || ""; const im = q.querySelector("img"); if (im.dataset.o !== src) { im.dataset.o = src; im.removeAttribute("src"); sized(src, 72 * (window.devicePixelRatio || 1)).then(u => { if (im.dataset.o === src) im.src = u || src; }); }
+      q.style.setProperty("--gc", kk.style.getPropertyValue("--gc") || "var(--pm-acc)"); q.classList.toggle("talk", kk.classList.contains("talk")); q.classList.toggle("masked", kk.classList.contains("masked"));
+      if (col.children[i] !== q) col.insertBefore(q, col.children[i] || null); });
+    for (const q of have.values()) q.remove();
+    col.dataset.n = String(ids.length);
+  }
+  /** ce qui, dans l'interface, recouvre ce point de l'écran (la barre entière, pas seulement le bouton touché) ; null si rien */
+  static blockerAt(x, y) { const skip = new Set(["HTML", "BODY"]);
+    for (const e of document.elementsFromPoint(x, y)) { if (skip.has(e.tagName) || e.id === "board" || e.id === "interface" || e.closest("#pm-stage") || e.closest("#pm-quick, #pm-menu")) continue;
+      if (e.closest(".window-app") || e.closest(".application")?.querySelector(":scope > .window-header")) continue;   /* fenêtres : elles se déplacent, on ne bouge rien pour elles */
+      let b = e; while (b.parentElement && !["interface", "ui-bottom", "ui-left", "ui-right", "ui-middle", "ui-top"].includes(b.parentElement.id) && b.parentElement !== document.body && b.parentElement.getBoundingClientRect().height <= 140) b = b.parentElement;
+      return b.getBoundingClientRect(); } return null; }
+  /** règle des noms : jamais caché par l'interface (barre de macros, joueurs, dés…), jamais sous le bas de l'écran,
+      jamais sous le chat à droite. On regarde ce qui se trouve vraiment au-dessus du nom à l'écran et on le remonte juste au-dessus. */
+  static clampNames() {
+    const el = document.getElementById("pm-stage"); const row = el?.querySelector(".pm-row"); if (!row) return;
+    const rr = row.getBoundingClientRect(); const H = innerHeight; const blocker = Stage.blockerAt;
+    const lifts = [];
+    for (const nm of row.querySelectorAll(":scope > .pm-slot:not(.leave):not(.out) > .pm-nm")) {
+      nm.style.setProperty("--nfx", "0px"); nm.style.setProperty("--nfy", "0px"); const r = nm.getBoundingClientRect(); if (!r.width || getComputedStyle(nm).opacity === "0") continue;
+      let dx = 0; if (r.right > rr.right) dx = rr.right - r.right; if (r.left + dx < rr.left) dx = rr.left - r.left;
+      let dy = 0; if (r.bottom > H - 4) dy = H - 4 - r.bottom;
+      for (let k = 0; k < 4; k++) { const top = r.top + dy, bot = r.bottom + dy, L = r.left + dx, R = r.right + dx; let hit = null;
+        for (const x of [L + 3, (L + R) / 2, R - 3]) for (const y of [bot - 2, (top + bot) / 2, top + 2]) { const b = blocker(x, y); if (b && (!hit || b.top < hit.top)) hit = b; }
+        if (!hit) break; dy += hit.top - 4 - bot; if (r.top + dy < 0) { dy = -r.top; break; } }
+      if (dx) nm.style.setProperty("--nfx", `${Math.round(dx)}px`); if (dy) nm.style.setProperty("--nfy", `${Math.round(dy)}px`); lifts.push([nm, dy]);
     }
+    /* 4.3 : en « noms seulement » la rangée de noms reste droite : si un seul nom doit monter (une barre de l'interface dessous), tous montent autant */
+    if (el.classList.contains("fold") && lifts.length) { const m = Math.min(...lifts.map(x => x[1])); for (const [nm] of lifts) nm.style.setProperty("--nfy", `${Math.round(m)}px`); }
+  }
+  /** roue crantée (MJ) : juste après le dernier personnage, en bas, sans dépasser la rangée */
+  static placeTools(el, row, kids) {
+    const t = el.querySelector(":scope > .pm-tools"); if (!t) return; if (!kids.length) { t.style.display = "none"; return; } t.style.display = "";
+    const rr = row.getBoundingClientRect(); let right = 0; for (const kk of kids) right = Math.max(right, (parseFloat(kk.style.left) || 0) + (parseFloat(kk.style.width) || 0));
+    t.style.left = `${Math.min(rr.left + right + 8, rr.right - 34).toFixed(0)}px`;
   }
   static ding() {
-    const src = game.settings.get(MOD, "sound"); if (!src) return;
-    const volume = game.settings.get(MOD, "soundVolume") ?? 0.25;
-    try { (foundry.audio?.AudioHelper ?? AudioHelper).play({ src, volume, autoplay: true, loop: false }, false); } catch (e) { console.warn(MOD, e); }
+    const src = game.settings.get(MOD, "sound"); if (!src) return; const volume = game.settings.get(MOD, "soundVolume") ?? 0.25;
+    try { foundry.audio.AudioHelper.play({ src, volume, autoplay: true, loop: false }, false); } catch (e) { console.warn(MOD, e); }
   }
-  /* propriété d'un panneau : MJ → scène partagée, joueur → disposition personnelle (la page des sous-groupes aussi, en mode libre) */
-  static async setPanel(gid, patch) {
-    if (game.user.isGM) await updateScene(s => { if (gid === ALL) { s.merged = { ...(s.merged || {}), ...patch }; return; } s.panels ||= {}; s.panels[gid] = { ...(s.panels[gid] || {}), ...patch }; });
-    else if (Stage.canPersonal() || (Object.keys(patch).length === 1 && "sub" in patch && Stage.canRoll())) { Stage.setLocal(gid, patch); Stage.refresh(); }
-  }
-  static panelState(gid) { const s = getScene(); return { scene: s, ...Stage.effective(gid, s, Stage.myLocal(s)) }; }
-  /* sous-groupes */
-  static setFocus(id) { if (Stage._focus === id) return; Stage._focus = id; document.querySelectorAll("#pm-stage .pm-panel").forEach(p => p.classList.toggle("focus", p.dataset.group === id)); }
-  static pagesOf(gid) { const s = getScene(); const g = Stage.build(s, getData(), Stage.myLocal(s)).find(x => x.id === gid); return g || null; }
-  static step(gid, d) { if (!Stage.canRoll()) return false; const g = Stage.pagesOf(gid); if (!g || g.pages.length < 2) return false; const i = (g.cur + d + g.pages.length) % g.pages.length; Stage._rolled = { id: gid, d }; Stage.setPanel(gid, { sub: g.pages[i].id }); return true; }
-  static stepFocused(d) { return Stage._focus ? Stage.step(Stage._focus, d) : false; }
-  /* molette : il suffit de survoler le panneau ; on cumule le défilement (pavés tactiles) et on attend la fin du roulement avant le suivant */
-  static onWheel(ev) {
-    const p = ev.target.closest(".pm-sec, .pm-panel.has-subs"); if (!p || !Stage.canRoll()) return; const gid = p.dataset.group;
-    ev.preventDefault(); ev.stopPropagation(); const now = Date.now();
-    if (now - (Stage._wheelLast || 0) > 400) Stage._wheelAcc = 0; Stage._wheelLast = now;
-    if (now < (Stage._wheelLock || 0)) return;
-    Stage._wheelAcc = (Stage._wheelAcc || 0) + (ev.deltaMode === 1 ? ev.deltaY * 33 : ev.deltaY);
-    if (Math.abs(Stage._wheelAcc) < 60) return;
-    const d = Stage._wheelAcc > 0 ? 1 : -1; Stage._wheelAcc = 0; Stage._wheelLock = now + 550; Stage.step(gid, d);
-  }
+
+  /* ───────── MJ : clic, glisser, déposer, clic droit ───────── */
   static async onClick(ev) {
-    if ((Date.now() - (Stage._dragEnd || 0)) < 350) return;
-    const panelEl = ev.target.closest(".pm-panel"); if (panelEl?.classList.contains("has-subs") || panelEl?.querySelector(".pm-subs")) { const first = Stage._focus !== panelEl.dataset.group; Stage.setFocus(panelEl.dataset.group); if (first && !ev.target.closest("[data-pm]")) return; }   /* 1er clic = choisir le panneau (pas d'orateur) */
-    const btn = ev.target.closest("[data-pm]");
-    if (btn) { ev.preventDefault(); ev.stopPropagation(); const box = btn.closest(".pm-sec") || btn.closest(".pm-panel"); const gid = btn.dataset.pm === "page" || btn.dataset.pm === "prev" || btn.dataset.pm === "next" ? box.dataset.group : btn.closest(".pm-panel").dataset.group; const eff = Stage.panelState(gid);
-      switch (btn.dataset.pm) {
-        case "page": if (!Stage.canRoll()) return; return Stage.setPanel(gid, { sub: btn.dataset.page });
-        case "prev": return Stage.step(gid, -1);
-        case "next": return Stage.step(gid, 1);
-        case "minus": case "plus": { const cur = eff.size ?? eff.scene.size; return Stage.setPanel(gid, { size: clampSize(cur + (btn.dataset.pm === "plus" ? 8 : -8)) }); }
-        case "compact": return Stage.setPanel(gid, { compact: !eff.compact });
-        case "collapse": return Stage.setPanel(gid, { collapsed: !eff.collapsed });
-        case "dock": if (game.user.isGM) return Stage.setPanel(gid, { pos: null }); Stage.setLocal(gid, { pos: undefined }); return Stage.refresh();
-        case "reset": return Stage.resetLocal(gid);
-        case "close": { if (!game.user.isGM) return; if (gid === ALL) return setScene({ groups: [], speakers: [] }); const d = getData(); const ids = new Set([gid, ...descendants(d, gid).map(x => x.g.id)]); await updateScene(s => { s.groups = s.groups.filter(x => !ids.has(x.id)); prune(s); }); return; }
-      } return; }
-    if (ev.target.closest(".pm-ghead")) return;
-    if (!game.user.isGM || !game.settings.get(MOD, "gmClickSpeaker")) return;
-    const card = ev.target.closest(".pm-card"); if (!card) return;
-    const id = card.dataset.id; const s = getScene();
-    await setScene({ speakers: s.speakers.includes(id) ? s.speakers.filter(x => x !== id) : [...s.speakers, id] });
+    if (!game.user.isGM) return;
+    if (ev.target.closest(".pm-tools")) { ev.preventDefault(); return StyleApp.open(); }
+    if (Stage._noClick) return; const n = ev.target.closest(".pm-slot"); if (!n) return; const id = n.dataset.id; const L = Stage.look();
+    if (ev.target.closest(".pm-crop")) { ev.preventDefault(); return cropPortrait(id); }
+    if (L.fold && (ev.target.closest(".pm-nm") || n.classList.contains("dn"))) return Stage.toggleUp(id);
+    if (!game.settings.get(MOD, "gmClickSpeaker")) return;
+    return updateScene(s => { s.speakers = s.speakers.includes(id) ? s.speakers.filter(x => x !== id) : [...s.speakers, id]; });
   }
-  /* glisser l'en-tête = déplacer (le panneau devient détaché) */
+  static toggleUp(id, on = null) { return updateScene(s => { const has = s.up.includes(id); const want = on === null ? !has : !!on; if (want === has) return false; s.up = want ? [...s.up, id] : s.up.filter(x => x !== id); }); }
+  static onMenu(ev) {
+    if (!game.user.isGM) return;
+    if (ev.target.closest(".pm-tools")) { ev.preventDefault(); return StyleApp.open(); }
+    const n = ev.target.closest(".pm-slot, .pm-sq"); if (!n) return; ev.preventDefault(); quickPanel(ev, n.dataset.id);
+  }
+  /** ordre actuel à l'écran (ce que voit le MJ) */
+  static order() { return [...document.querySelectorAll("#pm-stage .pm-row > .pm-slot:not(.leave)")].map(n => n.dataset.id); }
+  /* glisser un personnage (image ou nom) : à gauche / à droite = changer de place ; vers le haut = retirer de l'écran */
   static onDown(ev) {
-    if (ev.button !== 0 || !Stage.canEdit()) return;
-    if (ev.target.closest(".pm-ctl")) return;
-    const head = ev.target.closest(".pm-ghead"); if (!head) return;
-    const panel = head.closest(".pm-panel"); const stage = Stage.el(); const r0 = panel.getBoundingClientRect(); const gid = panel.dataset.group;
-    const start = { x: ev.clientX, y: ev.clientY, left: r0.left, top: r0.top }; let moved = false;
-    ev.preventDefault();
-    const move = e => {
-      const dx = e.clientX - start.x, dy = e.clientY - start.y;
-      if (!moved && Math.hypot(dx, dy) < 4) return;
-      if (!moved) { moved = true; Stage._dragging = true; panel.classList.add("dragging", "float"); const fit = panel.closest(".pm-dock")?.style.getPropertyValue("--pm-fit"); if (fit) panel.style.setProperty("--pm-fit", fit); panel.style.width = r0.width + "px"; stage.appendChild(panel); }
-      const x = Math.max(0, Math.min(window.innerWidth - r0.width, start.left + dx)), y = Math.max(0, Math.min(window.innerHeight - 40, start.top + dy)); panel.style.left = x + "px"; panel.style.top = y + "px";
-    };
-    const up = async () => {
-      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
-      if (!moved) return;
-      Stage._dragEnd = Date.now(); Stage._dragging = false;
-      const r = panel.getBoundingClientRect(); await Stage.setPanel(gid, { pos: { x: +(r.left / window.innerWidth * 100).toFixed(2), y: +(r.top / window.innerHeight * 100).toFixed(2) } });
-      Stage.refresh();
-    };
-    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+    if (!game.user.isGM || ev.button !== 0) return; const sq = ev.target.closest(".pm-sq"); if (sq) return Stage.onSquareDown(ev, sq);
+    const n = ev.target.closest(".pm-slot"); if (!n || ev.target.closest(".pm-tools, .pm-crop")) return;
+    const x0 = ev.clientX, y0 = ev.clientY; let drag = false;
+    const move = e => { const dx = e.clientX - x0, dy = e.clientY - y0;
+      if (!drag && Math.hypot(dx, dy) < 7) return; if (!drag) { drag = true; n.classList.add("drag"); document.body.classList.add("pm-dragging"); }
+      n.style.setProperty("--dx", `${dx}px`); n.style.setProperty("--dy", `${Math.min(0, dy)}px`); n.classList.toggle("rm", dy < -RM_DY); };
+    const up = async e => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
+      if (!drag) return; document.body.classList.remove("pm-dragging"); Stage._noClick = true; setTimeout(() => { Stage._noClick = false; }, 60);
+      const dx = e.clientX - x0, dy = e.clientY - y0; const id = n.dataset.id; const remove = dy < -RM_DY;
+      const cx = (parseFloat(n.style.left) || 0) + (parseFloat(n.style.width) || 0) / 2 + dx;
+      n.classList.remove("drag", "rm"); n.style.removeProperty("--dx"); n.style.removeProperty("--dy");
+      if (remove) return removeEverywhere(id);
+      const others = [...document.querySelectorAll("#pm-stage .pm-row > .pm-slot:not(.leave)")].filter(o => o !== n);
+      const ids = others.map(o => o.dataset.id); const visO = others.filter(o => !o.classList.contains("out"));
+      const before = visO.find(o => (parseFloat(o.style.left) || 0) + (parseFloat(o.style.width) || 0) / 2 > cx);
+      const lastVis = visO[visO.length - 1]; const at = before ? ids.indexOf(before.dataset.id) : (lastVis ? ids.indexOf(lastVis.dataset.id) + 1 : ids.length); ids.splice(at, 0, id);
+      if (ids.join() === Stage.order().join()) return Stage.layout();
+      await updateScene(s => { s.order = ids; }); };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
+  }
+  /* carré de la colonne : clic = le faire entrer dans la rangée (à la place du dernier) ; glisser sur la rangée = l'y poser à cet endroit */
+  static onSquareDown(ev, sq) {
+    ev.preventDefault(); const id = sq.dataset.id; const x0 = ev.clientX, y0 = ev.clientY; let ghost = null;
+    const move = e => { if (!ghost && Math.hypot(e.clientX - x0, e.clientY - y0) < 7) return;
+      if (!ghost) { ghost = sq.cloneNode(true); ghost.classList.add("pm-ghost"); document.body.appendChild(ghost); document.body.classList.add("pm-dragging"); }
+      ghost.style.left = `${e.clientX - 28}px`; ghost.style.top = `${e.clientY - 28}px`; };
+    const up = async e => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
+      const full = Stage.order().filter(x => x !== id); const vis = (Stage._vis || []).filter(x => x !== id);
+      /* 4.2 : en « noms seulement », un personnage qu'on fait entrer depuis la colonne arrive déplié (réglage « foldOpen ») */
+      const L = Stage.look(); const open = s => { if (L.fold && L.foldOpen !== false && !(s.up || []).includes(id)) s.up = [...(s.up || []), id]; };
+      /* clic : il prend la place du dernier personnage visible QUI NE PARLE PAS (un orateur garde toujours sa place, donc passer devant lui ne servait à rien) */
+      if (!ghost) { const talks = v => document.querySelector(`#pm-stage .pm-slot[data-id="${CSS.escape(v)}"]`)?.classList.contains("talk"); const last = [...vis].reverse().find(v => !talks(v)) || vis[vis.length - 1];
+        const at = last ? full.indexOf(last) : full.length; full.splice(Math.max(0, at), 0, id); return updateScene(s => { s.order = full; open(s); }); }
+      ghost.remove(); document.body.classList.remove("pm-dragging");
+      const rr = document.querySelector("#pm-stage .pm-row")?.getBoundingClientRect(); if (!rr || e.clientX < rr.left || e.clientX > rr.right || e.clientY < rr.top - 40) return;
+      const x = e.clientX - rr.left; const before = vis.find(v => { const kk = document.querySelector(`#pm-stage .pm-slot[data-id="${CSS.escape(v)}"]`); return kk && (parseFloat(kk.style.left) || 0) + (parseFloat(kk.style.width) || 0) / 2 > x; });
+      let at = before ? full.indexOf(before) : (vis.length ? full.indexOf(vis[vis.length - 1]) : full.length);
+      if (!before && vis.length) at = Math.max(0, at);   /* au-delà du dernier : prend la dernière place visible */
+      full.splice(at, 0, id); await updateScene(s => { s.order = full; open(s); }); };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
+  }
+  /* déposer : acteur (ou dossier d'acteurs) depuis la barre latérale, ou portrait depuis la fenêtre — sur la bande du bas */
+  static bindDrop(el) {
+    if (!game.user.isGM) return;
+    document.addEventListener("dragstart", e => { if (e.target?.closest?.("#actors, .directory-item, .pm-t, [data-document-id], [data-entry-id]")) el.classList.add("dropok"); }, true);
+    const off = () => { el.classList.remove("dropok", "dropin"); }; document.addEventListener("dragend", off, true); document.addEventListener("drop", () => setTimeout(off, 30), true);
+    el.addEventListener("dragover", e => { if (!e.target.closest(".pm-drop")) return; e.preventDefault(); el.classList.add("dropin"); });
+    el.addEventListener("dragleave", e => { if (e.target.closest(".pm-drop")) el.classList.remove("dropin"); });
+    el.addEventListener("drop", async e => { if (!e.target.closest(".pm-drop")) return; e.preventDefault(); e.stopPropagation(); off();
+      let data; try { data = JSON.parse(e.dataTransfer.getData("text/plain")); } catch (err) { return; }
+      const rr = el.querySelector(".pm-row").getBoundingClientRect(); const x = e.clientX - rr.left;
+      const all = [...el.querySelectorAll(".pm-row > .pm-slot:not(.leave)")]; const vis = all.filter(o => !o.classList.contains("out"));
+      const before = vis.find(o => (parseFloat(o.style.left) || 0) + (parseFloat(o.style.width) || 0) / 2 > x); const lastVis = vis[vis.length - 1];
+      const at = before ? all.indexOf(before) : (lastVis ? all.indexOf(lastVis) + 1 : all.length);
+      if (data?.type === "Actor") { const a = await fromUuid(data.uuid); if (a) return Stage.add([a.id], at); }
+      if (data?.type === "Folder" && data.documentName === "Actor") { const f = await fromUuid(data.uuid); if (f) return Stage.add(f.contents.map(a => a.id), at); }
+      if (data?.pmMember) return Stage.add([data.pmMember], at, data.from);
+      ui.notifications.info("Portrait : dépose ici un acteur ou un dossier d'acteurs.");
+    });
+  }
+  /** afficher des acteurs à l'écran à une place donnée : dans un groupe qui les contient déjà (le Groupe actuel d'abord), sinon ajoutés au Groupe actuel */
+  static async add(ids, at = null, prefer = "") {
+    ids = ids.filter(id => game.actors.get(id)); if (!ids.length) return;
+    const where = {}; let made = "";
+    await updateData(d => { let target = d.groups.find(g => g.id === (prefer || d.fav)) || d.groups.find(g => g.id === d.fav) || d.groups.find(g => !g.parent);
+      if (!target) { target = { id: uid(), name: "Sur scène", color: "", parent: "", gmg: "", zone: "", font: "", members: [], look: {} }; d.groups.push(target); made = target.name; }
+      for (const id of ids) { ensureNpc(d, id); const g = (target.members.includes(id) && target) || d.groups.find(x => x.members.includes(id)); if (g) { where[id] = g.id; continue; } target.members.push(id); where[id] = target.id; } });
+    if (made) ui.notifications.info(`Portrait : groupe « ${made} » créé pour les personnages déposés.`);
+    const cur = Stage.order();
+    await updateScene(s => { for (const id of ids) { const sg = sceneGroup(s, where[id], true); if (!sg.shown.includes(id)) sg.shown.push(id); }
+      const base = cur.filter(id => !ids.includes(id)); const pos = at === null ? base.length : Math.max(0, Math.min(base.length, at)); base.splice(pos, 0, ...ids); s.order = base; s.active = true; prune(s); });
   }
 }

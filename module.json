@@ -1,26 +1,39 @@
 {
   "id": "pnj-manhwa",
   "title": "Portrait - Manhwa",
-  "description": "Portraits à l'écran (acteurs Foundry) en panneaux néon : groupes par Groupe MJ, sous-groupes sans limite que l'on fait défiler à la molette (MJ et joueurs), catégories avec icônes, police par groupe, orateurs bien visibles, noms et portraits révélables, mises en scène enregistrées, paramètres rangés par catégorie.",
-  "version": "3.4.2",
+  "description": "Personnages à l'écran façon visual novel (emplacements en bas de l'écran, sprites détourés, verre et miroir réglables, l'orateur passe devant), panneaux de portraits par groupe (thèmes, cadres, sous-groupes à la molette, panneaux détachables) à utiliser seuls ou avec les personnages, et « Montrer l'image » (image, PNJ, objet ou handout en grand avec effets et sons). Tout se personnalise par clic droit sur les groupes et les portraits.",
+  "version": "4.6.0",
   "authors": [
     {
       "name": "Bastien"
     }
   ],
   "compatibility": {
-    "minimum": "12",
+    "minimum": "13",
     "verified": "13"
   },
   "esmodules": [
     "scripts/main.js"
   ],
   "styles": [
-    "styles/pnj-manhwa.css"
+    "styles/pnj-manhwa.css",
+    "styles/panels.css",
+    "styles/montrer.css"
   ],
   "socket": true,
   "languages": [],
   "url": "https://github.com/blendbastien/pnj-manhwa",
   "manifest": "https://github.com/blendbastien/pnj-manhwa/releases/latest/download/module.json",
-  "download": "https://github.com/blendbastien/pnj-manhwa/releases/latest/download/pnj-manhwa.zip"
+  "download": "https://github.com/blendbastien/pnj-manhwa/releases/latest/download/pnj-manhwa.zip",
+  "relationships": {
+    "recommends": [
+      {
+        "id": "manhwa-sheet",
+        "type": "system",
+        "compatibility": {
+          "minimum": "1.67.0"
+        }
+      }
+    ]
+  }
 }
