@@ -41,3 +41,9 @@ export function thumbs(root, css = 300) {
   IO ||= new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { IO.unobserve(e.target); e.target._put?.(); } }, { rootMargin: "300px" });
   for (const im of root.querySelectorAll("img[data-th]")) { if (im.getAttribute("src")) continue; const r = ready(im.dataset.th, px); if (r !== undefined) { im.src = r || im.dataset.th; continue; } im._put = () => put(im); IO.observe(im); }
 }
+
+/** Ne pas conserver les vignettes hors écran quand la régie change de groupe. */
+export function releaseThumbs(root) {
+  if (!IO || !root) return;
+  for (const im of root.querySelectorAll("img[data-th]")) IO.unobserve(im);
+}

@@ -88,11 +88,11 @@ export class Stage {
       let n = have.get(p.id);
       if (!n) { n = document.createElement("div"); n.className = "pm-slot enter"; n.dataset.id = p.id;
         n.innerHTML = `<div class="pm-fig"><span class="pm-pic"><img class="pm-spr" draggable="false" alt=""></span><span class="pm-pic pm-rpic"><img class="pm-ref" draggable="false" alt=""></span><i class="pm-frm"></i>${isGM ? `<a class="pm-crop"><i class="fa-solid fa-crop-simple"></i></a>` : ""}</div><div class="pm-nm"><i class="pm-chev fa-solid fa-chevron-up"></i><span></span></div>`;
-        n.querySelector(".pm-spr").addEventListener("load", e => { const im = e.currentTarget; if (im.getAttribute("src") !== n._src) return; const w = im.naturalWidth, h = im.naturalHeight; if (!w || !h) return; n._nat = [w, h]; Stage.layout(); }); setTimeout(() => n.classList.remove("enter"), 40); }
+        n.querySelector(".pm-spr").addEventListener("load", e => { const im = e.currentTarget; if (im.getAttribute("src") !== n._src) return; const w = im.naturalWidth, h = im.naturalHeight; if (!w || !h) return; n._nat = [w, h]; Stage.queueLayout(); }); setTimeout(() => n.classList.remove("enter"), 40); }
       have.delete(p.id);
       const src = String(p.sprite || p.img || "").replace(/'/g, "%27");
       if (n._src !== src) { n._src = src; n._nat = null; n._px = 0; for (const im of n.querySelectorAll(".pm-pic img")) im.setAttribute("src", src); }
-      if (n._bbSrc !== src) { n._bbSrc = src; Stage.applyBounds(n, null); Stage.bounds(src).then(b => { if (n._bbSrc !== src || !b) return; Stage.applyBounds(n, b); if (!n.classList.contains("box")) Stage.layout(); }); }
+      if (n._bbSrc !== src) { n._bbSrc = src; Stage.applyBounds(n, null); Stage.bounds(src).then(b => { if (n._bbSrc !== src || !b) return; Stage.applyBounds(n, b); if (!n.classList.contains("box")) Stage.queueLayout(); }); }
       const nm = n.querySelector(".pm-nm span"); if (nm.textContent !== p.name) nm.textContent = p.name; n.dataset.nm = p.name;
       const o = p.look || {};
       n.classList.toggle("spk", !anySpk || p.speaker); n.classList.toggle("idle", !anySpk); n.classList.toggle("off", anySpk && !p.speaker); n.classList.toggle("talk", !!p.speaker);
@@ -107,7 +107,7 @@ export class Stage {
       const fc = o.frColor || gl.frColor; if (fc) n.style.setProperty("--frc", fc); else n.style.removeProperty("--frc");
       if (row.children[i] !== n) row.insertBefore(n, row.children[i] || null);
     });
-    for (const n of have.values()) { n.classList.add("leave"); n.classList.remove("spk", "off", "talk"); setTimeout(() => { n.remove(); Stage.layout(); }, num(L.dur, 450) + 80); }
+    for (const n of have.values()) { n.classList.add("leave"); n.classList.remove("spk", "off", "talk"); setTimeout(() => { n.remove(); Stage.queueLayout(); }, num(L.dur, 450) + 80); }
     el.classList.toggle("has", views.length > 0);
     Stage.hotbar(views.length > 0);
     if (!views.length && !isGM) { clearTimeout(Stage._off); Stage._off = setTimeout(() => { if (!el.querySelector(".pm-slot:not(.leave)")) el.classList.remove("on"); }, num(L.dur, 450) + 120); }
@@ -119,6 +119,15 @@ export class Stage {
     const W = innerWidth; let left = W; const ur = document.getElementById("ui-right")?.getBoundingClientRect(); if (ur?.width && ur.left > W / 2) left = Math.min(left, ur.left);
     const sb = document.getElementById("sidebar")?.getBoundingClientRect(); if (sb?.width && sb.left > W / 2) left = Math.min(left, sb.left);
     if (left >= W) left = W - 48; return Math.round(W - left + 10);
+  }
+  /** Plusieurs images et recadrages peuvent arriver ensemble. Un seul recalcul
+      par trame pour ces retours asynchrones. Les commandes MJ restent immédiates. */
+  static queueLayout() {
+    if (Stage._layoutFrame != null) return;
+    Stage._layoutFrame = requestAnimationFrame(() => {
+      Stage._layoutFrame = null;
+      Stage.layout();
+    });
   }
   /** place les personnages : serrés (par défaut) ou emplacements fixes. Ceux qui n'ont pas la place vont dans la colonne de droite (petits carrés). */
   static layout(L = null) {

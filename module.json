@@ -1,8 +1,8 @@
 {
   "id": "pnj-manhwa",
-  "title": "Portrait - Manhwa",
-  "description": "Personnages à l'écran façon visual novel (emplacements en bas de l'écran, sprites détourés, verre et miroir réglables, l'orateur passe devant), panneaux de portraits par groupe (thèmes, cadres, sous-groupes à la molette, panneaux détachables) à utiliser seuls ou avec les personnages, et « Montrer l'image » (image, PNJ, objet ou handout en grand avec effets et sons). Tout se personnalise par clic droit sur les groupes et les portraits.",
-  "version": "4.6.0",
+  "title": "Portrait - Manhwa (essai Régie)",
+  "description": "Version de test de la régie MJ. Personnages à l'écran façon visual novel (emplacements en bas de l'écran, sprites détourés, verre et miroir réglables, l'orateur passe devant), panneaux de portraits par groupe (thèmes, cadres, sous-groupes à la molette, panneaux détachables) à utiliser seuls ou avec les personnages, et « Montrer l'image » (image, PNJ, objet ou handout en grand avec effets et sons). Tout se personnalise par clic droit sur les groupes et les portraits.",
+  "version": "4.7.0",
   "authors": [
     {
       "name": "Bastien"
@@ -18,7 +18,8 @@
   "styles": [
     "styles/pnj-manhwa.css",
     "styles/panels.css",
-    "styles/montrer.css"
+    "styles/montrer.css",
+    "styles/regie.css"
   ],
   "socket": true,
   "languages": [],

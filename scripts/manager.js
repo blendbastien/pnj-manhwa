@@ -1,11 +1,8 @@
-/* Portrait - Manhwa 4.5 — fenêtre MJ, volontairement très simple.
-   En haut : scène visible / masquée, aucun orateur, tout retirer · mode général (en bas, devant, les deux) · Montrer l'image, Paramètres.
-   À gauche : les groupes (clic = choisir, puis « Tout activer » en vert / « Tout supprimer » en rouge ; clic droit = options), rangés par monde si on veut.
-   Un groupe qui a des personnages à l'écran est allumé. Au centre, les portraits du groupe : clic = à l'écran / retiré, double-clic = orateur,
-   clic molette = retiré du groupe, clic droit = options. Glisser des acteurs pour les ajouter. */
+/* Régie par défaut. La vue Groupes conserve les commandes classiques. */
 import { MOD, DISPLAYS, DISPLAY_ICONS, showOf, getData, readData, readScene, updateData, getScene, setScene, updateScene, sceneGroup, prune, npcView, ensureNpc, uid, esc, descendants, rootOf, pathOf, gmGroupList } from "./main.js";
 import { openMenu } from "./menu.js";
 import { StyleApp, editPortrait, editGroup } from "./style.js";
+import { Regie } from "./regie.js";
 import { thumbs } from "./sharp.js";
 import { importMenu, exportGroups } from "./transfer.js";
 import { cropPortrait } from "./crop.js";
@@ -17,15 +14,15 @@ const tree = (d, id) => [id, ...descendants(d, id).map(x => x.g.id)];
 const shownIn = (s, gid, id) => !!sceneGroup(s, gid)?.shown.includes(id);
 
 /* ── actions partagées (fenêtre, scène) ── */
-export async function toggleShown(gid, id) { await updateScene(s => { const sg = sceneGroup(s, gid, true); if (sg.shown.includes(id)) sg.shown = sg.shown.filter(x => x !== id); else { sg.shown.push(id); const g = getData().groups.find(x => x.id === gid); if (g) sg.shown.sort((a, b) => g.members.indexOf(a) - g.members.indexOf(b)); s.active = true; } prune(s); }); }
+export async function toggleShown(gid, id, activate = true) { await updateScene(s => { const sg = sceneGroup(s, gid, true); if (sg.shown.includes(id)) sg.shown = sg.shown.filter(x => x !== id); else { sg.shown.push(id); const g = getData().groups.find(x => x.id === gid); if (g) sg.shown.sort((a, b) => g.members.indexOf(a) - g.members.indexOf(b)); if (activate) s.active = true; } prune(s); }); }
 export async function removeEverywhere(id) { await updateScene(s => { for (const g of s.groups) g.shown = g.shown.filter(x => x !== id); prune(s); }); }
 export async function toggleSpeaker(id) { await updateScene(s => { s.speakers = s.speakers.includes(id) ? s.speakers.filter(x => x !== id) : [...s.speakers, id]; }); }
-export async function showGroup(gid, on = null) {
+export async function showGroup(gid, on = null, activate = true) {
   const d = getData(); const ids = tree(d, gid); const s0 = getScene();
   const all = ids.every(id => { const g = d.groups.find(x => x.id === id); return !g?.members.length || g.members.every(m => shownIn(s0, id, m)); }) && ids.some(id => sceneGroup(s0, id)?.shown.length);
   const wantOn = on === null ? !(all && s0.active) : on;
   await updateScene(s => { if (!wantOn) { s.groups = s.groups.filter(x => !ids.includes(x.id)); prune(s); return; }
-    for (const id of ids) { const g = d.groups.find(x => x.id === id); if (!g?.members.length) continue; sceneGroup(s, id, true).shown = [...g.members]; } s.active = true; });
+    for (const id of ids) { const g = d.groups.find(x => x.id === id); if (!g?.members.length) continue; sceneGroup(s, id, true).shown = [...g.members]; } if (activate) s.active = true; });
 }
 export async function askText(title, label, value = "", list = []) {
   return DialogV2.prompt({ window: { title }, classes: ["pm-dialog"], content: `<div class="pm-form"><label><b>${esc(label)}</b><input type="text" name="v" value="${esc(value)}" autofocus${list.length ? ` list="pm-ask"` : ""}></label>${list.length ? `<datalist id="pm-ask">${list.map(x => `<option value="${esc(x)}"></option>`).join("")}</datalist>` : ""}</div>`, ok: { label: "Valider", icon: "fa-solid fa-check", callback: (ev, btn) => btn.form.elements.v.value.trim() }, rejectClose: false }).catch(() => null);
@@ -45,12 +42,12 @@ async function askWorld(gid) { const d = getData(); const r = rootOf(d, gid); if
   await updateData(dd => { const x = dd.groups.find(y => y.id === r.id); if (!x) return false; x.world = w; }); if (w && !byWorld()) await setByWorld(true); }
 
 /** menu clic droit d'un portrait (fenêtre, scène) */
-export function portraitMenu(ev, id, gid = null) {
+export function portraitMenu(ev, id, gid = null, activate = true) {
   const d = getData(), s = getScene(); const v = npcView(id, d, s); const g = gid ? d.groups.find(x => x.id === gid) : null;
   const on = gid ? shownIn(s, gid, id) : v.shown;
   openMenu(ev, [
-    gid ? { icon: on ? "fa-eye-slash" : "fa-tv", label: on ? "Retirer de l'écran" : "Afficher à l'écran", fn: () => toggleShown(gid, id) } : (v.shown ? { icon: "fa-eye-slash", label: "Retirer de l'écran", fn: () => removeEverywhere(id) } : null),
-    { icon: v.speaker ? "fa-microphone-slash" : "fa-microphone", label: v.speaker ? "Ne parle plus" : "Orateur", fn: () => toggleSpeaker(id), cls: "spk" },
+    gid ? { icon: on ? "fa-eye-slash" : "fa-tv", label: on ? "Retirer de l'écran" : "Afficher à l'écran", fn: () => toggleShown(gid, id, activate) } : (v.shown ? { icon: "fa-eye-slash", label: "Retirer de l'écran", fn: () => removeEverywhere(id) } : null),
+    { icon: v.speaker ? "fa-microphone-slash" : "fa-microphone", label: v.speaker ? "Ne parle plus" : "Orateur", fn: () => toggleSpeaker(id), cls: "spk", off: !v.shown },
     { icon: v.revealed ? "fa-user-secret" : "fa-signature", label: v.revealed ? "Cacher le nom (???)" : "Révéler le nom", fn: () => updateData(dd => { const n = ensureNpc(dd, id); n.revealed = !n.revealed; }) },
     { icon: "fa-image", label: "Montrer l'image", cls: "mirror", fn: () => game.modules.get(MOD).api?.quickShow?.(v.actor) },
     { sep: true },
@@ -69,11 +66,11 @@ function displayItems(d, s, gid) { const g = d.groups.find(x => x.id === gid); c
     { icon: "fa-link", label: g.parent ? "Comme le groupe principal" : "Comme le mode général", cls: `mode${cur === "" ? " cur" : ""}`, hint: up, fn: () => setShow(gid, "") }]; }
 export function displayMenu(ev, gid) { const d = getData(); const g = d.groups.find(x => x.id === gid); if (g) openMenu(ev, displayItems(d, getScene(), gid), `Mode — ${g.name}`); }
 /** menu clic droit d'un groupe (fenêtre) */
-export function groupMenu(ev, gid) {
+export function groupMenu(ev, gid, activate = true) {
   const d = getData(); const g = d.groups.find(x => x.id === gid); if (!g) return; const s = getScene();
   const any = tree(d, gid).some(id => sceneGroup(s, id)?.shown.length);
   openMenu(ev, [
-    { icon: "fa-eye", label: "Tout activer", cls: "go", fn: () => showGroup(gid, true) },
+    { icon: "fa-eye", label: "Tout activer", cls: "go", fn: () => showGroup(gid, true, activate) },
     { icon: "fa-xmark", label: "Tout supprimer de l'écran", cls: "danger", fn: () => showGroup(gid, false), off: !any },
     { icon: "fa-star", label: d.fav === gid ? "Ne plus être le Groupe actuel" : "Groupe actuel", cls: "fav", fn: () => updateData(dd => { dd.fav = dd.fav === gid ? "" : gid; }) },
     { icon: "fa-signature", label: "Révéler tous les noms", fn: () => updateData(dd => { const x = dd.groups.find(y => y.id === gid); for (const m of x.members) ensureNpc(dd, m).revealed = true; }) },
@@ -107,13 +104,17 @@ export class Manager extends AppV2 {
   static instance = null;
   static DEFAULT_OPTIONS = { id: "pm-manager", classes: ["pm-manager"], window: { title: "Portrait - Manhwa", icon: "fa-solid fa-people-group", resizable: true, minimizable: true }, position: { width: 1080, height: 640 } };
   static open() { if (!game.user.isGM) return ui.notifications.warn("Réservé au MJ."); Manager.instance ??= new Manager(); Manager.instance.render(true); }
-  constructor(...a) { super(...a); this.groupId = null; this.q = ""; }
-  _onClose() { Manager.instance = null; }
+  constructor(...a) { super(...a); this.groupId = null; this.q = "";
+    this.classic = false;
+    this.regie = new Regie(this, (a, b, ev) => this.#act(a, b, ev));
+  }
+  _onClose() { clearTimeout(this._qt); this.regie.detach(); Manager.instance = null; }
 
   /** le contenu a changé : la scène seule ne fait que rallumer ce qu'il faut, les données redessinent la fenêtre */
   changed(k) { if (!this.rendered) return; if (k === "scene") this.live(); else this.render(); }
   static state(d, s, id) { const own = sceneGroup(s, id)?.shown.length || 0; const sub = descendants(d, id).reduce((t, x) => t + (sceneGroup(s, x.g.id)?.shown.length || 0), 0); return { own, sub }; }
   live() {
+    if (!this.classic) return this.regie.sync();
     const c = this.element?.querySelector(".pm-m"); if (!c) return; const d = readData(), s = readScene(); const total = new Set(s.groups.flatMap(x => x.shown)).size;
     const lv = c.querySelector('[data-a="live"]'); if (lv) { lv.classList.toggle("on", s.active); lv.innerHTML = liveHTML(s, total); }
     for (const b of c.querySelectorAll('[data-a="mode"]')) b.classList.toggle("on", b.dataset.m === s.pan.style.display);
@@ -125,6 +126,7 @@ export class Manager extends AppV2 {
   async _renderHTML() {
     const d = readData(), s = readScene(); const roots = d.groups.filter(g => !g.parent);
     if (!d.groups.some(g => g.id === this.groupId)) this.groupId = d.fav && d.groups.some(g => g.id === d.fav) ? d.fav : roots[0]?.id || null;
+    if (!this.classic) return this.regie.html(d, s);
     const g = d.groups.find(x => x.id === this.groupId) || null; const total = new Set(s.groups.flatMap(x => x.shown)).size;
     const li = (x, depth) => { const st = Manager.state(d, s, x.id); const sel = x.id === this.groupId;
       return `<li class="pm-g${sel ? " sel" : ""}${st.own ? " live" : st.sub ? " sublive" : ""}" data-g="${x.id}" style="--gc:${esc(x.color || "#9fb0d4")};--d:${depth}" draggable="true"><i class="dot"></i><span>${esc(x.name)}</span>${d.fav === x.id ? `<i class="fa-solid fa-star fav"></i>` : ""}<small>${countOf(x, st)}</small></li>
@@ -142,6 +144,7 @@ export class Manager extends AppV2 {
           <b>${esc(v.realName)}</b><span class="pm-bdg">${badges(on, v.speaker)}</span></div>`; }).join(""); }
     return `<div class="pm-m pm-glass-app">
       <header class="pm-top">
+        <button data-a="classic" class="on">${fa("fa-clapperboard")}Régie</button>
         <button data-a="live" class="${s.active ? "on" : ""}">${liveHTML(s, total)}</button>
         <button data-a="nospk"${s.speakers.length ? "" : " disabled"}>${fa("fa-microphone-slash")}Aucun orateur</button>
         <button data-a="clear"${total ? "" : " disabled"}>${fa("fa-broom")}Tout retirer</button>
@@ -158,8 +161,15 @@ export class Manager extends AppV2 {
           <div class="pm-ts">${tiles || `<p class="pm-empty">Glisse ici des acteurs (ou un dossier d'acteurs) depuis la barre latérale.</p>`}</div>` : `<p class="pm-empty">Crée un groupe à gauche, ou importe tes dossiers d'acteurs.</p>`}
         </section></div></div>`;
   }
-  _replaceHTML(result, content) { const pos = [".pm-ts", ".pm-gl"].map(q => [q, content.querySelector(q)?.scrollTop || 0]); const same = this._shownG === this.groupId; this._shownG = this.groupId;
-    content.innerHTML = result; for (const [q, y] of pos) { const t = content.querySelector(q); if (t && (q === ".pm-gl" || same)) t.scrollTop = y; } thumbs(content); this.#bind(content);
+  _replaceHTML(result, content) {
+    this.regie.detach();
+    if (!this.classic) {
+      content.innerHTML = result;
+      this.regie.mount(content.querySelector(".pm-regie"));
+      return;
+    }
+    const pos = [".pm-ts", ".pm-gl"].map(q => [q, content.querySelector(q)?.scrollTop || 0]); const same = this._shownG === this.groupId; this._shownG = this.groupId;
+    content.innerHTML = result; for (const [q, y] of pos) { const t = content.querySelector(q); if (t && (q === ".pm-gl" || same)) t.scrollTop = y; } thumbs(content); this.#bind(content.querySelector(".pm-m"));
     if (this._focusQ) { const q = content.querySelector('[name="q"]'); q?.focus(); q?.setSelectionRange(q.value.length, q.value.length); this._focusQ = false; } }
 
   #bind(root) {
@@ -200,6 +210,11 @@ export class Manager extends AppV2 {
   async #act(a, b, ev) {
     const s = getScene(), d = getData();
     switch (a) {
+      case "classic":
+        clearTimeout(this._qt);
+        this._focusQ = false;
+        this.classic = !this.classic;
+        return this.render();
       case "live": return setScene({ active: !s.active });
       case "nospk": return setScene({ speakers: [] });
       case "clear": return updateScene(ss => { ss.groups = []; ss.speakers = []; prune(ss); });
