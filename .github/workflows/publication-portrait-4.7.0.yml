@@ -1,0 +1,65 @@
+name: Publication Portrait 4.7.0
+on:
+  push:
+    branches: ['codex/publication-4.7.0']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'blendbastien/pnj-manhwa' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'cad7852a1f962bbbb0694068316b561b1aac815d'
+          persist-credentials: false
+      - name: Vérifier les sources et le paquet Foundry 13
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "cad7852a1f962bbbb0694068316b561b1aac815d"
+          test "$(git rev-parse HEAD^{tree})" = "7b53d7e8518a1ef551749fded74935a0f5951bb9"
+          echo '23105194d6eaf5a3bbdc2e9303ddc7ea48b85d41cea6882ff96ea1539c79e7cf  module.json' | sha256sum --check
+          jq -e '.id=="pnj-manhwa" and .version=="4.7.0" and .compatibility.verified=="13"' module.json
+          for script in scripts/*.js; do node --input-type=module --check < "$script"; done
+          git archive --format=zip --prefix=pnj-manhwa/ -o pnj-manhwa.zip HEAD module.json scripts styles README.md
+          unzip -tq pnj-manhwa.zip
+          unzip -p pnj-manhwa.zip pnj-manhwa/module.json | cmp - module.json
+          sha256sum module.json pnj-manhwa.zip
+      - name: Publier le manifeste et le module
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/blendbastien/pnj-manhwa/git/ref/heads/main --jq .object.sha)" = "cad7852a1f962bbbb0694068316b561b1aac815d"
+          test "$(gh api repos/blendbastien/pnj-manhwa/releases/latest --jq .tag_name)" = "4.6.0"
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          La régie MJ devient la vue d'ouverture de Portrait. Le bouton **Groupes** donne accès à la vue classique.
+
+          - Les personnages en scène apparaissent en haut. Dans les coulisses, sélectionnez un groupe et cliquez sur un portrait pour le faire entrer.
+          - Le micro donne ou retire la parole. La croix retire le portrait de la scène en conservant l'acteur et ses groupes.
+          - Cliquez sur le compteur pour suspendre la diffusion et préparer les prochaines entrées.
+          - **Vue joueurs** propose un aperçu local du contenu public ou destiné à un joueur. Le placement et la page peuvent varier sur son poste.
+          - Les chargements d'images et les sorties simultanées demandent moins de recalculs.
+
+          Foundry VTT 13. Les groupes, les portraits et les réglages existants sont conservés sans migration.
+          NOTES
+          gh release create 4.7.0 module.json pnj-manhwa.zip --target cad7852a1f962bbbb0694068316b561b1aac815d --title "Portrait 4.7.0 — Régie MJ" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view 4.7.0 --json tagName,isDraft,isPrerelease,assets,url
+      - name: Vérifier les téléchargements publics pour Forge
+        run: |
+          set -euo pipefail
+          verify() {
+            local url="$1" file="$2"
+            for attempt in 1 2 3 4 5 6; do
+              if curl --proto '=https' -fsSL --max-time 25 -o "$RUNNER_TEMP/$file" "$url" && cmp -s "$file" "$RUNNER_TEMP/$file"; then
+                echo "Fichier vérifié $file"
+                return 0
+              fi
+              sleep 5
+            done
+            echo "Impossible de vérifier $file" >&2
+            return 1
+          }
+          verify "$(jq -r .download module.json)" pnj-manhwa.zip
+          verify "$(jq -r .manifest module.json)" module.json
