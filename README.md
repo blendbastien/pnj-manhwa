@@ -1,8 +1,8 @@
 # Portrait – Manhwa · Régie MJ
 
-**4.7.0 en essai sur Foundry VTT 13.** Ouvre Portrait depuis les contrôles de jetons avec un compte MJ. La régie réutilise les groupes, portraits et réglages de la version 4.6.0 sans migration.
+**Version 4.7.0 pour Foundry VTT 13.** Ouvre Portrait depuis les contrôles de jetons avec un compte MJ. La régie réutilise les groupes, portraits et réglages de la version 4.6.0 sans migration.
 
-## Essayer la régie
+## Utiliser la régie
 
 - Dans **Coulisses**, choisis un groupe, puis clique sur un portrait pour le faire entrer. La recherche ignore les accents. Tu peux aussi déposer des acteurs ou un dossier dans cette zone.
 - Le **micro** donne ou retire la parole. Plusieurs personnages peuvent parler ensemble. **Fin de parole** éteint les micros.
@@ -13,15 +13,15 @@
 - Les trois modes règlent l'affichage général. Le menu **…** donne accès aux exceptions par groupe. Le clic droit sur un portrait ouvre ses réglages.
 - **Groupes** retrouve la vue classique avec l'arborescence, les mondes et l'import. Le bouton **Régie** ramène à la scène.
 
-## Installation d'essai
+## Installation et mise à jour
 
-Pour un essai isolé, utilise une instance de test de Foundry 13. Ferme l'instance et décompresse le dossier `pnj-manhwa` du ZIP dans `Data/modules`. Relance Foundry et active le module **Portrait - Manhwa (essai Régie)**. L'identifiant est celui de la version stable. Conserve une copie de la version précédente hors du dossier des modules si tu la remplaces.
+Si **Portrait - Manhwa** est déjà installé, mets le module à jour puis relance le monde. Pour une installation par URL, utilise le [manifeste officiel](https://github.com/blendbastien/pnj-manhwa/releases/latest/download/module.json). Le module conserve son identifiant `pnj-manhwa`.
 
-Les commandes de scène agissent sur le monde ouvert. Seuls la recherche, la navigation dans la régie et l'aperçu restent locaux. Pour revenir à la version stable, remplace le dossier d'essai par celui du [paquet 4.6.0](https://github.com/blendbastien/pnj-manhwa/releases/tag/4.6.0) à l'arrêt. Le lien du manifeste officiel continue de suivre la version publique.
+Les commandes de scène agissent sur le monde ouvert. La recherche, le choix du groupe et l’aperçu restent locaux. Pour retrouver les commandes précédentes, clique sur **Groupes** dans la barre du haut.
 
 ## Changements
 
-- **4.7.0 en essai** — Régie MJ, accès à la vue classique et aperçu par joueur. Les cartes conservent leurs images lors d'une prise de parole. La scène regroupe les recalculs liés aux chargements d'images et aux sorties simultanées.
+- **4.7.0** — Régie MJ, accès à la vue classique et aperçu par joueur. Les cartes conservent leurs images lors d'une prise de parole. La scène regroupe les recalculs liés aux chargements d'images et aux sorties simultanées.
 - **4.6.0** : mode d'affichage en bouton dans la fenêtre (En bas / Devant / Les deux) et au clic droit de chaque groupe et sous-groupe ; Paramètres › « Disposition par défaut » : un encadré pour les portraits en bas, un pour ceux de devant ; images nettes (la 4.5.0 les rendait molles).
 - **4.5.0** : fenêtre simplifiée (plus de barre des groupes, de mises en scène ni de curseurs rapides) ; clic sur un groupe = « Tout activer » (vert) / « Tout supprimer » (rouge, retire de l'écran) ; groupes allumés quand ils ont des personnages à l'écran ; clic molette sur un portrait = retiré du groupe ; groupes triés par monde, import depuis les dossiers d'acteurs ou un autre monde, export en fichier ; images réduites proprement (orateur net) ; réponse immédiate au clic ; aperçu de « Personnaliser » calé sur l'image.
 - **4.1.2** : plus aucune bulle d'aide au survol dans tout le module (ni les petites lignes de conseils) ; la colonne des personnages sans place défile à la molette et tous ses carrés sont atteignables.
