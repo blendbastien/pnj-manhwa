@@ -2,7 +2,7 @@
   "id": "pnj-manhwa",
   "title": "Portrait - Manhwa",
   "description": "Régie MJ unique des portraits et des groupes pour Foundry VTT 13. Gère la scène, les coulisses, les mondes, la prise de parole et l’aperçu par joueur. Affichage en bas, en panneaux ou les deux. Inclut les noms masqués, silhouettes, recadrages et la commande « Montrer l’image » avec effets et sons.",
-  "version": "4.9.0",
+  "version": "4.9.1",
   "authors": [
     {
       "name": "Bastien"
@@ -26,7 +26,7 @@
   "languages": [],
   "url": "https://github.com/blendbastien/pnj-manhwa",
   "manifest": "https://github.com/blendbastien/pnj-manhwa/releases/latest/download/module.json",
-  "download": "https://github.com/blendbastien/pnj-manhwa/releases/download/4.9.0/pnj-manhwa.zip",
+  "download": "https://github.com/blendbastien/pnj-manhwa/releases/download/4.9.1/pnj-manhwa.zip",
   "relationships": {
     "recommends": [
       {

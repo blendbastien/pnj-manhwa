@@ -621,6 +621,111 @@ def bottom_checks(page):
     assert ev('[values.scene,values.playerScale]')==original
     print(f'OK {n} contrôles des portraits en bas, réglages restaurés')
 
+def height_checks(page):
+    """Un groupe peut imposer 95 % quand la hauteur générale vaut 35 %."""
+    ev=page.evaluate
+    settings=page.locator('#pm-style')
+    height=settings.locator('[data-k=slotH]')
+    inherit=settings.locator('[data-a=inherit-height]')
+    n=0
+    def check(code):
+        nonlocal n
+        assert ev('Boolean('+code+')'), (code, ev('[api.lookOf().slotH, portraitHeight()]'))
+        n+=1
+    def open_settings():
+        page.locator('#pm-manager [data-a=style]').click()
+        settings.locator('[data-tab=vn]').click()
+    def close_settings():
+        ev("()=>foundry.applications.instances.get('pm-style').close()")
+
+    original=ev("structuredClone([values.data,values.scene,values.playerScale])")
+    ev("""async()=>{
+        await game.settings.set(api.MOD,'playerScale',1);
+        await api.updateScene(s=>{
+            Object.assign(s.style.look,{slotH:35,mirror:false,dur:0,fold:false,y:0});
+            s.groups=[{id:'castleblack',shown:['lysandre']}];
+        });
+        await api.updateData(d=>{
+            Object.assign(d.groups.find(g=>g.id==='castleblack').look,{slotH:95,gap:12,extension:23});
+            const panel=d.groups.find(g=>g.id==='larmes');
+            panel.show='panels';
+            panel.look.slotH=68;
+        });
+        window.portraitHeight=()=>document.querySelector('#pm-stage .pm-slot[data-id=lysandre] .pm-spr').getBoundingClientRect().height;
+        window.slider=()=>document.querySelector('#pm-style [data-k=slotH]');
+        window.matchesHeight=h=>+slider().value===h && slider().nextElementSibling.textContent===h+'%' &&
+            Math.abs(portraitHeight()-innerHeight*h/100)<2;
+        window.expectedData=structuredClone(values.data);
+        window.expectedLook=expectedData.groups.find(g=>g.id==='castleblack').look;
+        window.initialScene=JSON.stringify(values.scene);
+        window.writeCount=writes.length;
+    }""")
+    open_settings()
+    check("slider().dataset.owner==='castleblack' && matchesHeight(95) && writes.length===writeCount")
+    assert inherit.is_visible()
+    # Un vrai glissement distingue l'aperçu local de l'enregistrement au lâcher.
+    b=height.bounding_box()
+    y=b['y']+b['height']/2
+    page.mouse.move(b['x']+b['width']-8,y)
+    page.mouse.down()
+    page.mouse.move(b['x']+b['width']/2,y,steps=4)
+    ev("()=>new Promise(resolve=>requestAnimationFrame(()=>resolve()))")
+    ev("window.picked=+slider().value; window.previewHeight=portraitHeight()")
+    check("Math.abs(picked-55)<=1 && matchesHeight(picked) && writes.length===writeCount")
+    page.mouse.up()
+    check("matchesHeight(picked) && portraitHeight()===previewHeight && api.lookOf().slotH===picked")
+    check("writes.length===writeCount+1 && JSON.stringify(values.scene)===initialScene")
+    ev("expectedLook.slotH=picked")
+    check("JSON.stringify(values.data)===JSON.stringify(expectedData)")
+    close_settings()
+    open_settings()
+    check("slider().dataset.owner==='castleblack' && matchesHeight(picked)")
+    # En pause, le réglage général redevient accessible sans effacer la hauteur du groupe.
+    ev("()=>api.updateScene(s=>{s.active=false})")
+    check("slider().dataset.owner==='' && +slider().value===35")
+    ev("()=>api.updateScene(s=>{s.active=true})")
+    check("slider().dataset.owner==='castleblack' && matchesHeight(picked)")
+    check("JSON.stringify(values.data)===JSON.stringify(expectedData)")
+
+    # Si un autre MJ fait entrer un groupe pendant le glissement, le lâcher
+    # ne doit changer ni l'ancien groupe, ni le nouveau, ni le réglage général.
+    height.evaluate("""el=>{
+        el.value=80;
+        el.dispatchEvent(new Event('input',{bubbles:true}));
+    }""")
+    ev("()=>api.updateScene(s=>{s.groups=[{id:'millionbell',shown:['lysandre']}]})")
+    ev("window.writeCount=writes.length")
+    height.dispatch_event('change')
+    check("slider().dataset.owner==='' && matchesHeight(35)")
+    check("writes.length===writeCount && JSON.stringify(values.data)===JSON.stringify(expectedData)")
+    assert not inherit.is_visible()
+    # Un panneau ne pilote pas le bandeau.
+    ev("""()=>api.updateScene(s=>{
+        s.groups=[{id:'larmes',shown:['amara']},{id:'cour',shown:['lysandre']}];
+    })""")
+    check("slider().dataset.owner==='castleblack' && matchesHeight(picked)")
+    ev("window.initialScene=JSON.stringify(values.scene)")
+    # Même si la valeur choisie égale le réglage général, le groupe doit être mis à jour.
+    height.fill('35')
+    ev("expectedLook.slotH=35")
+    check("matchesHeight(35) && JSON.stringify(values.data)===JSON.stringify(expectedData)")
+    height.fill('63')
+    check("matchesHeight(63) && api.lookOf().slotH===63")
+    inherit.click()
+    ev("delete expectedLook.slotH")
+    check("slider().dataset.owner==='' && matchesHeight(35) && JSON.stringify(values.scene)===initialScene")
+    check("JSON.stringify(values.data)===JSON.stringify(expectedData)")
+    height.fill('50')
+    check("matchesHeight(50) && values.scene.style.look.slotH===50 && JSON.stringify(values.data)===JSON.stringify(expectedData)")
+    close_settings()
+    ev("""async ([data,scene,scale])=>{
+        await game.settings.set(api.MOD,'data',data);
+        await game.settings.set(api.MOD,'scene',scene);
+        await game.settings.set(api.MOD,'playerScale',scale);
+    }""",original)
+    assert ev('[values.data,values.scene,values.playerScale]')==original
+    print(f'OK {n} contrôles de hauteur par groupe, réglages restaurés')
+
 if __name__ == '__main__':
     with sync_playwright() as pl:
         browser = pl.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'))
@@ -629,6 +734,7 @@ if __name__ == '__main__':
             page = start(browser, width, height, errors)
             checks(page)
             bottom_checks(page)
+            height_checks(page)
             assert not errors, errors
             page.close()
         browser.close()

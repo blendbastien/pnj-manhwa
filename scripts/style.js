@@ -1,6 +1,6 @@
 /* Portrait - Manhwa — réglages : fenêtre Paramètres (pour toute la scène), Personnaliser un groupe, Personnaliser un portrait.
    Fenêtre Paramètres : chaque curseur se voit tout de suite à l'écran (aperçu local), et s'enregistre au lâcher. */
-import { MOD, GM_SETTINGS, readScene, readData, LOOK_DEFAULT, LOOK_CHOICES, NAME_FONTS, PAN_DEFAULT, PAN_CHOICES, DISPLAYS, uid, getData, updateData, getScene, updateScene, ensureNpc, esc, descendants, pathOf, gmGroupList } from "./main.js";
+import { MOD, GM_SETTINGS, readScene, readData, LOOK_DEFAULT, LOOK_CHOICES, NAME_FONTS, PAN_DEFAULT, PAN_CHOICES, DISPLAYS, uid, getData, updateData, getScene, updateScene, ensureNpc, esc, descendants, pathOf, gmGroupList, lookGroup, customLook } from "./main.js";
 import { Stage } from "./stage.js";
 import { Panels } from "./panels.js";
 import { portraitSliders, bindPortraitPreview } from "./quick.js";
@@ -51,6 +51,21 @@ const styleOf = (scope, s = readScene()) => scope === "panels" ? s.pan.style : s
 const engine = scope => scope === "panels" ? Panels : Stage;
 const castVal = el => el.type === "checkbox" ? el.checked : el.type === "range" ? Number(el.value) : el.value.trim();
 const printVal = (k, v, unit) => k === "soundVolume" ? `${Math.round(100 * v)}%` : `${v}${unit}`;
+// En pause, aucun portrait n'est diffusé et le MJ peut régler la hauteur générale.
+function heightGroup() {
+  const scene = readScene();
+  const group = scene.active ? lookGroup(scene) : null;
+  return customLook(group, "slotH") ? group : null;
+}
+
+function saveGroupHeight(id, height) {
+  return updateData(data => {
+    const group = data.groups.find(g => g.id === id);
+    if (!customLook(group, "slotH") || group.look.slotH === height) return false;
+    if (height == null) delete group.look.slotH;
+    else group.look.slotH = height;
+  });
+}
 function generalField(k) {
   const { name, range, type, choices } = GM_SETTINGS[k];
   return range ? [k, name, "r", range.min, range.max, range.step] : [k, name, type === Boolean ? "b" : choices ? "s" : "t"];
@@ -141,7 +156,13 @@ function fieldHTML(scope, spec) {
     <input id="pm-sound" type="text" ${attrs} value="${esc(v)}" placeholder="Aucun son">
     <button type="button" data-a="sound" aria-label="Choisir le fichier audio">${fa("fa-folder-open")}</button></div></div>`;
   if (t === "b") return `<label class="pm-f cb"><input type="checkbox" ${attrs}${v ? " checked" : ""}>${name}</label>`;
-  if (t === "r") return `<label class="pm-f range">${name}<input type="range" ${attrs} data-unit="${unit}" min="${min}" max="${max}" step="${step}" value="${esc(v)}"><output>${esc(printVal(k, v, unit))}</output></label>`;
+  if (t === "r") {
+    const height = scope === "vn" && k === "slotH";
+    const slider = `<label class="pm-f range">${name}<input type="range" ${attrs} data-unit="${unit}" min="${min}" max="${max}" step="${step}" value="${esc(v)}"><output>${esc(printVal(k, v, unit))}</output></label>`;
+    return height ? `${slider}<div class="pm-height-source" id="pm-height-source" hidden>
+      <span></span><button type="button" data-a="inherit-height"></button>
+    </div>` : slider;
+  }
   if (t === "t" || t === "c") return `<label class="pm-f">${name}<input type="${t === "c" ? "color" : "text"}" ${attrs} value="${esc(v)}"></label>`;
   const list = Object.entries(options(scope, k)).map(([a,b]) => `<option value="${esc(a)}"${a === v ? " selected" : ""}>${esc(b)}</option>`).join("");
   return `<label class="pm-f">${name}<select ${attrs}>${list}</select></label>`;
@@ -185,9 +206,37 @@ export class StyleApp extends AppV2 {
     if (Stage._preview) Stage.preview(null);
     if (Panels._preview) Panels.preview(null);
   }
+  // La scène choisit le groupe, les données du groupe peuvent imposer la hauteur.
+  // Actualiser ce champ seul, même lorsque le style général est resté identique.
+  syncHeight(root = this.element) {
+    const input = root.querySelector('[data-k="slotH"]');
+    if (!input || input === this._editing) return;
+    const group = heightGroup();
+    const base = readScene().style.look.slotH;
+    const value = group ? group.look.slotH : base;
+    const owner = group?.id ?? "";
+    if (input.value !== String(value)) input.value = String(value);
+    const output = input.nextElementSibling;
+    if (output.textContent !== `${value}%`) output.textContent = `${value}%`;
+    if (input.dataset.owner === owner && !group) return;
+    const hint = root.querySelector(".pm-height-source");
+    if (input.dataset.owner !== owner) {
+      input.dataset.owner = owner;
+      hint.hidden = !group;
+      if (group) input.setAttribute("aria-describedby", "pm-height-source");
+      else input.removeAttribute("aria-describedby");
+    }
+    if (!group) return;
+    const label = `Groupe · ${group.name}`;
+    const action = `Utiliser la hauteur générale (${base} %)`;
+    const button = hint.querySelector("button");
+    if (hint.firstElementChild.textContent !== label) hint.firstElementChild.textContent = label;
+    if (button.textContent !== action) button.textContent = action;
+  }
   // Une entrée en scène ou un changement d'orateur ne reconstruit pas le formulaire.
   sync(key) {
     if (!this.rendered) return;
+    if (this.tab === "vn" && key !== "general") this.syncHeight();
     if (key === "data") {
       if (this.tab === "panels" && JSON.stringify(readData().cats) !== this._cats) this.render();
       return;
@@ -199,7 +248,7 @@ export class StyleApp extends AppV2 {
     this._style = JSON.stringify(current);
     for (const t of this.element.querySelectorAll(".pm-sty [data-k]")) {
       const k = t.dataset.k;
-      if (t === this._editing || t.dataset.sc !== scope) continue;
+      if (t === this._editing || t.dataset.sc !== scope || k === "slotH") continue;
       const v = general ? game.settings.get(MOD, k) : current[k];
       if (t.type === "checkbox") t.checked = !!v;
       else if (t.value !== String(v)) {
@@ -241,6 +290,7 @@ export class StyleApp extends AppV2 {
     root.addEventListener("change", ev => this.change(ev.target));
     root.addEventListener("click", ev => this.click(ev.target.closest("[data-a]")));
     if (this.tab !== "vn") return;
+    this.syncHeight(root);
     root.addEventListener("contextmenu", ev => {
       const b = ev.target.closest("[data-a=swatch], .pm-custom input[type=color]");
       if (!b) return;
@@ -305,6 +355,21 @@ export class StyleApp extends AppV2 {
     const target = engine(sc);
     const preview = target._preview;
     target._preview = null;
+    if (sc === "vn" && k === "slotH") {
+      const group = heightGroup();
+      const owner = group?.id ?? "";
+      if (t.dataset.owner !== owner) {
+        // Le groupe a changé en plein glissement. Ne jamais modifier son successeur.
+        if (preview) target.refresh();
+        this.syncHeight();
+        return ui.notifications.info("Le groupe affiché a changé. La hauteur du nouveau groupe a été conservée.");
+      }
+      if (owner) {
+        if (Number(group.look.slotH) !== v) return saveGroupHeight(owner, v);
+        if (preview) target.refresh();
+        return this.syncHeight();
+      }
+    }
     if (styleOf(sc)[k] === v) {
       if (preview) target.refresh();
       return;
@@ -315,6 +380,12 @@ export class StyleApp extends AppV2 {
     if (!b || !game.user.isGM) return;
     const { a, p, v, tab } = b.dataset;
     const scope = this.tab;
+    if (a === "inherit-height" && scope === "vn") {
+      const id = this.element.querySelector('[data-k="slotH"]').dataset.owner;
+      if (!id || id !== heightGroup()?.id) return this.syncHeight();
+      this.clearPreview();
+      return saveGroupHeight(id, null);
+    }
     if (a === "shades") return toggleShades(b.closest(".pm-palette"));
     if (a === "swatch") {
       const palette = b.closest(".pm-palette");

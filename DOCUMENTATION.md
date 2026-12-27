@@ -1,4 +1,4 @@
-# Guide du MJ · Portrait – Manhwa 4.9
+# Guide du MJ · Portrait – Manhwa 4.9.1
 
 ## Choisir les personnages
 
@@ -44,7 +44,9 @@ Un clic droit sur le personnage donne accès à son nom, son image, sa silhouett
 
 ### Régler les portraits en bas
 
-**Disposition → Hauteur** ajuste la taille verticale en pourcentage de l’écran. Le bas du personnage reste ancré. La hauteur disponible tient compte de la marge, du reflet et des noms dépliables. Un réglage propre au groupe peut prendre le dessus sur la hauteur générale.
+**Disposition → Hauteur** ajuste la taille verticale en pourcentage de l’écran. Le bas du personnage reste ancré. La hauteur disponible tient compte de la marge, du reflet et des noms dépliables.
+
+Quand le premier groupe affiché en bas impose sa propre hauteur, le nom du groupe principal apparaît sous le curseur. Le curseur modifie alors la hauteur de ce groupe. **Utiliser la hauteur générale** supprime uniquement cette exception et applique la valeur indiquée sur le bouton. Pour modifier la hauteur générale tout en conservant celle du groupe, mets la diffusion en pause.
 
 Le rangement utilise des emplacements de largeur fixe, y compris dans les mondes autrefois réglés sur « Serrés ». Garde le nombre de cases à zéro pour calculer automatiquement le nombre de places. Les personnages qui manquent de place apparaissent dans la colonne de droite. Si une image dépasse la largeur de sa case, ses côtés sont recadrés pour préserver ses proportions. Augmente **Largeur des cases** pour en voir davantage.
 

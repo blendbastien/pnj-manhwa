@@ -114,16 +114,21 @@ export function getScene() {
 }
 /** où s'affiche un groupe : son propre choix, sinon celui du groupe auquel il est rattaché (en remontant), sinon le mode général */
 export function showOf(data, scene, gid) { let g = data.groups.find(x => x.id === gid); const seen = new Set(); while (g && !(g.show in DISPLAYS) && g.parent && !seen.has(g.id)) { seen.add(g.id); g = data.groups.find(x => x.id === g.parent); } const v = g?.show; return v && v in DISPLAYS ? v : (scene.pan?.style?.display in DISPLAYS ? scene.pan.style.display : "vn"); }
-/** style effectif : global, puis réglages du premier groupe affiché (s'il en a) */
-export function lookOf(scene = readScene(), data = readData(), user = game.user) {
-  const L = { ...scene.style.look };
+/** Le rendu et les paramètres doivent retrouver le même groupe, y compris via un sous-groupe. */
+export function lookGroup(scene = readScene(), data = readData(), user = game.user) {
   for (const entry of scene.groups) {
     if (!entry.shown.length || showOf(data, scene, entry.id) === "panels") continue;
     const g = rootOf(data, entry.id);
-    if (!g || !visibleFor(data, g, user)) continue;
-    for (const [k, v] of Object.entries(g.look || {})) if (k !== "layout" && v !== "" && v !== null && v !== undefined) L[k] = v;
-    break;
+    if (g && visibleFor(data, g, user)) return g;
   }
+  return null;
+}
+export const customLook = (g, key) => key !== "layout" && g?.look?.[key] != null && g.look[key] !== "";
+/** style effectif : global, puis réglages du premier groupe affiché (s'il en a) */
+export function lookOf(scene = readScene(), data = readData(), user = game.user) {
+  const L = { ...scene.style.look };
+  const g = lookGroup(scene, data, user);
+  for (const key of Object.keys(g?.look || {})) if (customLook(g, key)) L[key] = g.look[key];
   return L;
 }
 /* fn modifie la copie qu'on lui donne ; elle répond false pour ne rien changer. fn doit être immédiate (pas de await dedans). */

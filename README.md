@@ -1,4 +1,4 @@
-# Portrait – Manhwa · 4.9.0
+# Portrait – Manhwa · 4.9.1
 
 **Foundry VTT 13** · [Manifeste pour Forge](https://github.com/blendbastien/pnj-manhwa/releases/latest/download/module.json) · [Guide du MJ](DOCUMENTATION.md)
 
@@ -20,6 +20,10 @@ Ouvre **Jetons → Portrait - Manhwa · Régie MJ**. La colonne **Groupes**, les
 ## Mise à jour
 
 Mets à jour le module existant et relance le monde. L’identifiant `pnj-manhwa`, les groupes, les appartenances, les réglages MJ, les images et les préférences des joueurs restent en place. Aucun import de sauvegarde n’est nécessaire.
+
+## Correctif 4.9.1
+
+Dans **Paramètres → En bas → Disposition**, le curseur **Hauteur** affiche et enregistre la valeur utilisée par les portraits. Si un groupe impose sa hauteur, son nom apparaît sous le curseur. Clique sur **Utiliser la hauteur générale** pour retirer uniquement cette exception. Les autres réglages du groupe restent en place.
 
 ## Nouveautés de la 4.9.0
 
