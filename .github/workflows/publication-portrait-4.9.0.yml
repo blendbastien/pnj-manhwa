@@ -1,0 +1,64 @@
+name: Publication Portrait 4.9.0
+on:
+  push:
+    branches: ['codex/publication-4.9.0']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'blendbastien/pnj-manhwa' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: '163227f49fe7ed26010d388ba48611166a62d102'
+          persist-credentials: false
+      - name: Vérifier les sources et le paquet Foundry 13
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "163227f49fe7ed26010d388ba48611166a62d102"
+          test "$(git rev-parse HEAD^{tree})" = "dce80b8201035ee37a265ff5ed9506fa2a4297ea"
+          echo '8fe412c24599a119c8ee373af46b1121c818205cf171ee3c9253ec68c72a91a5  module.json' | sha256sum --check
+          jq -e '.id=="pnj-manhwa" and .version=="4.9.0" and .compatibility.verified=="13"' module.json
+          for script in scripts/*.js; do node --input-type=module --check < "$script"; done
+          git archive --format=zip --prefix=pnj-manhwa/ -o pnj-manhwa.zip HEAD module.json scripts styles README.md DOCUMENTATION.md
+          unzip -tq pnj-manhwa.zip
+          unzip -p pnj-manhwa.zip pnj-manhwa/module.json | cmp - module.json
+          sha256sum module.json pnj-manhwa.zip
+      - name: Publier le manifeste et le module
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/blendbastien/pnj-manhwa/git/ref/heads/main --jq .object.sha)" = "163227f49fe7ed26010d388ba48611166a62d102"
+          test "$(gh api repos/blendbastien/pnj-manhwa/releases/latest --jq .tag_name)" = "4.8.0"
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          **Les portraits grandissent vers le haut et gardent les pieds à la même place.**
+
+          - Dans **Paramètres → En bas**, la largeur des emplacements ne plafonne plus la hauteur. Si une image dépasse sa case, les côtés sont recadrés pour préserver ses proportions.
+          - Les emplacements de largeur fixe deviennent le seul rangement. Les anciens mondes conservent leurs dimensions, leurs groupes et leurs préférences.
+          - Les réglages d’image rejoignent **Disposition**. Le **Mode Dépli** garde les noms alignés et cliquables pendant les prises de parole.
+          - **Cadre** et **Prise de parole** offrent chacun 16 couleurs. Un clic droit déplie huit nuances sans modifier la sélection. La couleur personnalisée reste disponible.
+
+          Compatible Foundry VTT 13. Mise à jour du module existant, sans réimport.
+          NOTES
+          gh release create 4.9.0 module.json pnj-manhwa.zip --target 163227f49fe7ed26010d388ba48611166a62d102 --title "Portrait 4.9.0 — Hauteur des portraits et palettes" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view 4.9.0 --json tagName,isDraft,isPrerelease,assets,url
+      - name: Vérifier les téléchargements publics pour Forge
+        run: |
+          set -euo pipefail
+          verify() {
+            local url="$1" file="$2"
+            for attempt in 1 2 3 4 5 6; do
+              if curl --proto '=https' -fsSL --max-time 25 -o "$RUNNER_TEMP/$file" "$url" && cmp -s "$file" "$RUNNER_TEMP/$file"; then
+                echo "Fichier vérifié $file"
+                return 0
+              fi
+              sleep 5
+            done
+            echo "Impossible de vérifier $file" >&2
+            return 1
+          }
+          verify "$(jq -r .download module.json)" pnj-manhwa.zip
+          verify "$(jq -r .manifest module.json)" module.json
