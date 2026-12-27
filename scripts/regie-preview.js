@@ -67,7 +67,7 @@ function bottomHTML(scene, data) {
   const cards = views.map(({ v }) => {
     const folded = look.fold && !up.has(v.id);
     if (!folded && (speaking ? !v.speaker && num(look.op, 45) <= 0 : num(look.idleOp, 100) <= 0)) return "";
-    // En mode « noms seulement », les onglets restent visibles même si
+    // En Mode Dépli, les onglets restent visibles même si
     // le nom a été désactivé sur le portrait en mode ordinaire.
     const names = num(look.nmOp, 100) > 0 && (look.fold || (!v.look.noName && (look.nmOthers || v.speaker)));
     if (folded && !names) return "";

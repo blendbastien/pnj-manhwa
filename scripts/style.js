@@ -12,11 +12,15 @@ const FP = () => foundry.applications.apps.FilePicker.implementation;
 const fa = i => `<i class="fa-solid ${i}"></i>`;
 /* [clé, libellé, type, min, max, pas, unité] — type : r (curseur), c (couleur), b (case), s (liste) */
 const SECTIONS = [
-  ["Disposition", "fa-person", "#86e1c8", [["align", "Placement", "p"], ["slotH", "Hauteur", "r", 15, 95, 1, "%"], ["gap", "Écart", "r", -200, 160, 2, "px"], ["y", "Depuis le bas", "r", 0, 400, 5, "px"], ["layout", "Rangement", "s"]]],
-  ["Emplacements et repli", "fa-table-columns", "#8fd3ff", [["count", "Cases fixes (0 = automatique)", "r", 0, 12, 1, ""], ["slotW", "Largeur des cases", "r", 100, 700, 10, "px"], ["fold", "Afficher le nom seul et déplier le portrait au clic", "b"], ["foldOpen", "Déplier à l’arrivée depuis la colonne", "b"], ["side", "Marge à gauche", "r", 0, 500, 5, "px"]]],
+  ["Disposition", "fa-person", "#86e1c8", [
+    ["align", "Placement", "p"], ["slotH", "Hauteur", "r", 15, 95, 1, "%"],
+    ["gap", "Écart", "r", -200, 160, 2, "px"], ["y", "Depuis le bas", "r", 0, 400, 5, "px"],
+    ["spriteFit", "Image", "s"], ["boxAR", "Largeur en mode Rempli (% de la hauteur)", "r", 40, 160, 5, "%"],
+    ["spriteY", "Décalage haut / bas", "r", -200, 200, 2, "px"]
+  ]],
+  ["Emplacements et repli", "fa-table-columns", "#8fd3ff", [["count", "Cases fixes (0 = automatique)", "r", 0, 12, 1, ""], ["slotW", "Largeur des cases", "r", 100, 700, 10, "px"], ["fold", "Mode Dépli", "b"], ["foldOpen", "Déplier à l’arrivée depuis la colonne", "b"], ["side", "Marge à gauche", "r", 0, 500, 5, "px"]]],
   ["Cadre", "fa-vector-square", "#bfe6ff", [["frame", "Cadre", "s"], ["radius", "Arrondi", "r", 0, 60, 1, "px"], ["frW", "Épaisseur", "r", 0, 12, 1, "px"], ["frColor", "Couleur", "c"], ["frOp", "Opacité du cadre", "r", 0, 100, 5, "%"], ["frGlow", "Lueur", "r", 0, 100, 5, "%"], ["frBg", "Fond derrière l'image", "r", 0, 95, 5, "%"]]],
   ["Miroir", "fa-water", "#9fd8e8", [["mirror", "Reflet au sol", "b"], ["mirrorH", "Hauteur du reflet", "r", 0, 25, 1, "%"], ["mirrorOp", "Opacité du reflet", "r", 0, 70, 1, "%"]]],
-  ["Personnages", "fa-person", "#ffd38a", [["spriteFit", "Image", "s"], ["boxAR", "Rempli : forme des cases (largeur en % de la hauteur)", "r", 40, 160, 5, "%"], ["spriteY", "Décalage haut / bas", "r", -200, 200, 2, "px"]]],
   ["Prise de parole", "fa-microphone", "#ff9ec7", [["accent", "Couleur de l'orateur", "c"], ["glow", "Lueur de l'orateur", "r", 0, 100, 5, "%"], ["sink", "Retrait des autres portraits", "r", 0, 30, 1, "%"], ["op", "Opacité de ceux qui ne parlent pas", "r", 0, 100, 5, "%"], ["idleOp", "Opacité de tous quand personne ne parle", "r", 0, 100, 5, "%"], ["dim", "Assombrissement des autres", "r", 0, 80, 5, "%"], ["sc", "Taille des autres", "r", 60, 100, 1, "%"], ["dur", "Durée des transitions", "r", 0, 1500, 50, " ms"]]],
   ["Noms", "fa-signature", "#c9b6ff", [["nmPos", "Position", "s"], ["nmFont", "Police", "s"], ["nmSize", "Taille", "r", 10, 48, 1, "px"], ["nmColor", "Couleur", "c"], ["nmPlate", "Trait fin sous le nom", "b"], ["nmOp", "Opacité", "r", 0, 100, 5, "%"], ["nmX", "Décalage gauche / droite", "r", -200, 200, 2, "px"], ["nmY", "Décalage haut / bas", "r", -200, 200, 2, "px"], ["nmOthers", "Nom de ceux qui ne parlent pas", "b"]]]
 ];
@@ -52,11 +56,82 @@ function generalField(k) {
   return range ? [k, name, "r", range.min, range.max, range.step] : [k, name, type === Boolean ? "b" : choices ? "s" : "t"];
 }
 
+// La couleur reste l'unique donnée partagée. Les nuances ouvertes sont locales.
+const COLORS = [
+  ["Perle", "#f2f4fb"], ["Argent", "#a4b7ce"], ["Ardoise", "#657993"], ["Encre", "#344259"],
+  ["Rubis", "#ee6377"], ["Corail", "#ff9476"], ["Ambre", "#ffc465"], ["Citron", "#f0e78c"],
+  ["Anis", "#abd87f"], ["Jade", "#53ca98"], ["Menthe", "#86e1c8"], ["Lagon", "#4fcde0"],
+  ["Glace", "#bfe6ff"], ["Azur", "#659dff"], ["Iris", "#a38afb"], ["Orchidée", "#ee91cc"]
+];
+function swatch(hex, label, active) {
+  const title = esc(`${label} · ${hex.toUpperCase()}`);
+  return `<button type="button" data-a="swatch" data-color="${hex}" style="--swatch:${hex}"
+    title="${title} · Clic droit pour les nuances" aria-label="${title}" aria-pressed="${hex === active}"></button>`;
+}
+function paletteHTML(key, attrs, value) {
+  const label = key === "frColor" ? "Couleur du cadre" : "Couleur de l’orateur";
+  const active = /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : LOOK_DEFAULT[key];
+  return `<div class="pm-f pm-palette" data-palette="${key}" role="group" aria-label="${label}">
+    <div class="pm-color-tools">
+      <span>${label}</span>
+      <label class="pm-custom" title="Choisir une couleur personnalisée">
+        <input type="color" ${attrs} value="${active}" aria-label="${label} personnalisée">
+        <output>${active.toUpperCase()}</output>
+      </label>
+      <button type="button" data-a="shades" aria-controls="pm-tones-${key}" aria-expanded="false">Nuances ${fa("fa-chevron-down")}</button>
+    </div>
+    <div class="pm-tones">
+      <div class="pm-swatches">
+        ${COLORS.map(([name, hex]) => swatch(hex, name, active)).join("")}
+      </div>
+      <div id="pm-tones-${key}" class="pm-shades" role="group" aria-label="Nuances" hidden></div>
+    </div>
+  </div>`;
+}
+function updatePalette(input) {
+  const palette = input.closest(".pm-palette");
+  if (!palette) return;
+  const value = input.value;
+  palette.querySelector("output").textContent = value.toUpperCase();
+  for (const b of palette.querySelectorAll("[data-color]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.color === value));
+  }
+}
+function shadesOf(hex) {
+  const rgb = hex.slice(1).match(/../g).map(c => parseInt(c, 16));
+  const mix = (end, amount) => "#" + rgb.map(c =>
+    Math.round(c + (end - c) * amount).toString(16).padStart(2, "0")).join("");
+  // Les extrêmes personnalisés (blanc pur, noir pur) n'ont qu'un côté utile.
+  const light = Math.min(...rgb) < 245, dark = Math.max(...rgb) > 10;
+  const n = light && dark ? 4 : 8;
+  const steps = Array.from({ length: n }, (_, i) => (i + 1) * .8 / n);
+  return [...(light ? steps.map(t => mix(255, t)).reverse() : []), ...(dark ? steps.map(t => mix(0, t)) : [])];
+}
+function toggleShades(palette, base) {
+  const row = palette.querySelector(".pm-shades");
+  const input = palette.querySelector("input");
+  const open = row.hidden || !!base && row.dataset.base !== base;
+  const toggle = palette.querySelector("[data-a=shades]");
+  toggle.setAttribute("aria-expanded", String(open));
+  row.hidden = !open;
+  for (const b of palette.querySelectorAll(".pm-swatches [data-origin]")) b.removeAttribute("data-origin");
+  if (!open) return;
+  // Rouvrir une rangée après avoir choisi l'une de ses nuances garde le même dégradé.
+  base ||= row.querySelector('[aria-pressed="true"]') ? row.dataset.base : input.value;
+  row.dataset.base = base;
+  const anchor = palette.querySelector(`.pm-swatches [data-color="${base}"]`);
+  anchor?.setAttribute("data-origin", "");
+  const name = anchor?.getAttribute("aria-label") || base.toUpperCase();
+  row.setAttribute("aria-label", `Nuances de ${name}`);
+  row.innerHTML = shadesOf(base).map(hex => swatch(hex, "Nuance", input.value)).join("");
+}
+
 function fieldHTML(scope, spec) {
   const [k, label, t, min, max, step, unit = ""] = scope === "general" ? generalField(spec) : spec;
   const v = scope === "general" ? game.settings.get(MOD, k) : styleOf(scope)[k];
   const attrs = `data-sc="${scope}" data-k="${k}" data-t="${t}"`;
   const name = `<span>${esc(label)}</span>`;
+  if (scope === "vn" && (k === "frColor" || k === "accent")) return paletteHTML(k, attrs, v);
   if (t === "p") {
     const buttons = Object.entries(PLACES[k]).map(([a, n]) =>
       `<button type="button" data-a="place" data-p="${k}" data-v="${a}" aria-pressed="${a === v}">${esc(n)}</button>`).join("");
@@ -127,7 +202,10 @@ export class StyleApp extends AppV2 {
       if (t === this._editing || t.dataset.sc !== scope) continue;
       const v = general ? game.settings.get(MOD, k) : current[k];
       if (t.type === "checkbox") t.checked = !!v;
-      else t.value = String(v);
+      else if (t.value !== String(v)) {
+        t.value = String(v);
+        if (t.type === "color") updatePalette(t);
+      }
       if (t.type === "range") t.nextElementSibling.textContent = printVal(k, v, t.dataset.unit);
     }
     for (const t of this.element.querySelectorAll(".pm-sty [data-p]")) {
@@ -162,12 +240,32 @@ export class StyleApp extends AppV2 {
     root.addEventListener("input", ev => this.input(ev.target));
     root.addEventListener("change", ev => this.change(ev.target));
     root.addEventListener("click", ev => this.click(ev.target.closest("[data-a]")));
+    if (this.tab !== "vn") return;
+    root.addEventListener("contextmenu", ev => {
+      const b = ev.target.closest("[data-a=swatch], .pm-custom input[type=color]");
+      if (!b) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const palette = b.closest(".pm-palette");
+      toggleShades(palette, b.dataset.color || b.value);
+      (b.isConnected ? b : palette.querySelector("[data-a=shades]")).focus({ preventScroll: true });
+    });
+    root.addEventListener("keydown", ev => {
+      if (ev.key !== "Escape") return;
+      const palette = ev.target.closest(".pm-palette");
+      if (!palette?.querySelector(".pm-shades:not([hidden])")) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      toggleShades(palette);
+      palette.querySelector("[data-a=shades]").focus({ preventScroll: true });
+    });
   }
   input(t) {
     const { k, sc, unit } = t.dataset;
     if (!k || !game.user.isGM) return;
     this._editing = t;
     const v = castVal(t);
+    if (t.type === "color") updatePalette(t);
     if (t.type === "range") t.nextElementSibling.textContent = printVal(k, v, unit);
     if (sc !== "general" && ["range", "color", "text"].includes(t.type)) {
       cancelAnimationFrame(this._previewFrame);
@@ -203,6 +301,7 @@ export class StyleApp extends AppV2 {
     this._editing = null;
     const v = castVal(t);
     if (sc === "general") return this.saveGeneral(k, v);
+    if (t.type === "color") updatePalette(t);
     const target = engine(sc);
     const preview = target._preview;
     target._preview = null;
@@ -216,6 +315,15 @@ export class StyleApp extends AppV2 {
     if (!b || !game.user.isGM) return;
     const { a, p, v, tab } = b.dataset;
     const scope = this.tab;
+    if (a === "shades") return toggleShades(b.closest(".pm-palette"));
+    if (a === "swatch") {
+      const palette = b.closest(".pm-palette");
+      const input = palette.querySelector("input");
+      input.value = b.dataset.color;
+      const row = palette.querySelector(".pm-shades");
+      if (!row.hidden && !row.contains(b) && row.dataset.base !== input.value) toggleShades(palette, input.value);
+      return this.change(input);
+    }
     if (a === "tab" && scope !== tab) {
       this.clearPreview();
       this.tab = tab;

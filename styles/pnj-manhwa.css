@@ -4,10 +4,17 @@
 /* ═══════ la scène (joueurs et MJ) ═══════ */
 #pm-stage { position: fixed; inset: 0; z-index: 29; display: none; pointer-events: none;
   --pm-h: 64vh; --pm-y: 0px; --pm-side: 72px; --pm-right: 316px; --pm-r: 14px; --pm-frw: 2px; --pm-frc: #bfe6ff; --pm-frop: .85; --pm-frglow: .3; --pm-frbg: 0; --pm-tab: 0px;
-  --pm-mop: .22; --pm-mh: 9%; --pm-sy: 0px; --pm-sink: 9%; --pm-op: .45; --pm-dim: .7; --pm-sc: .96; --pm-glow: .45; --pm-acc: #bfe6ff; --pm-dur: 450ms;
+  --pm-mop: .22; --pm-mh: 5.76vh; --pm-sy: 0px; --pm-sink: 5.76vh; --pm-op: .45; --pm-dim: .7; --pm-sc: .96; --pm-glow: .45; --pm-acc: #bfe6ff; --pm-dur: 450ms;
   --pm-nf: 'Rajdhani', sans-serif; --pm-ns: 19px; --pm-nc: #fff; --pm-nop: 1; --pm-nx: 0px; --pm-ny: 0px; }
 #pm-stage.on { display: block; }
-#pm-stage .pm-row { position: absolute; left: var(--pm-side); right: var(--pm-right); bottom: calc(var(--pm-y) + var(--pm-lift, 0px)); height: var(--pm-h); }
+/* Le pied de l’image reste à la même distance du bord, quelle que soit sa hauteur. */
+#pm-stage .pm-row {
+  --pm-base-y: calc(var(--pm-y) + var(--pm-lift, 0px) + var(--pm-mh) + var(--pm-tab));
+  position: absolute; right: var(--pm-right);
+  left: min(var(--pm-side), max(0px, 100% - var(--pm-right) - 72px));
+  bottom: var(--pm-base-y); height: var(--pm-h);
+  max-height: max(1px, 100vh - var(--pm-base-y) - max(0px, var(--pm-sy)));
+}
 #pm-stage .pm-slot { --frc: var(--pm-frc); --nc: var(--pm-nc); --ox: 0px; --oy: 0px; --os: 1;
   position: absolute; bottom: 0; left: 50%; width: 0; height: 100%; transform-origin: 50% 100%;
   transition: transform var(--pm-dur) cubic-bezier(.22, .8, .24, 1), opacity var(--pm-dur) ease, filter var(--pm-dur) ease, left var(--pm-dur) cubic-bezier(.22, .8, .24, 1), width var(--pm-dur) ease; }
@@ -18,11 +25,13 @@
 #pm-stage .pm-slot.spk.idle { opacity: var(--pm-iop, 1); }   /* personne ne parle */
 #pm-stage .pm-slot.enter { opacity: 0; transform: translateY(5%) scale(.98); transition-duration: 0s; }
 #pm-stage .pm-slot.leave { opacity: 0; transform: translateY(7%) scale(.97); z-index: 0; }
-/* le personnage, debout, et son reflet au sol */
-#pm-stage .pm-fig { position: absolute; left: 50%; bottom: calc(var(--pm-mh) + var(--pm-tab)); transition: opacity var(--pm-dur) ease, transform var(--pm-dur) cubic-bezier(.22, .8, .24, 1); width: var(--iw, 100%); height: var(--ih, 100%); transform: translate(calc(-50% + var(--ox)), calc(var(--oy) * -1 + var(--pm-sy) * -1)) scale(var(--os)); transform-origin: 50% 100%; }
-#pm-stage .pm-spr { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; border: 0; user-select: none; filter: drop-shadow(0 10px 22px #000a); }
+/* La largeur peut limiter le champ horizontal, jamais la taille verticale.
+   Neutraliser aussi les limites d’image que d’autres thèmes peuvent imposer. */
+#pm-stage .pm-spr, #pm-stage .pm-ref { max-width: none; max-height: none; }
+#pm-stage .pm-fig { position: absolute; left: 50%; bottom: 0; transition: opacity var(--pm-dur) ease, transform var(--pm-dur) cubic-bezier(.22, .8, .24, 1); width: var(--iw, 100%); height: var(--ih, 100%); transform: translate(calc(-50% + var(--ox)), calc(var(--bb) - var(--oy) - var(--pm-sy))) scale(calc(var(--os) * var(--pm-fold-scale, 1))); transform-origin: 50% calc(100% - var(--bb)); }
+#pm-stage .pm-spr { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--focus, 50%) 100%; border: 0; user-select: none; filter: drop-shadow(0 10px 22px #000a); }
 #pm-stage .pm-slot:not(.sprite) .pm-spr { -webkit-mask-image: linear-gradient(to top, transparent 0, #000 10%); mask-image: linear-gradient(to top, transparent 0, #000 10%); }
-#pm-stage .pm-ref { position: absolute; left: 0; top: 100%; width: 100%; height: 100%; object-fit: contain; object-position: 50% 0; transform: scaleY(-1); opacity: var(--pm-mop); display: none; pointer-events: none;
+#pm-stage .pm-ref { position: absolute; left: 0; top: 100%; width: 100%; height: 100%; object-fit: cover; object-position: var(--focus, 50%) 0; transform: scaleY(-1); opacity: var(--pm-mop); display: none; pointer-events: none;
   -webkit-mask-image: linear-gradient(to bottom, transparent 82%, #000 100%); mask-image: linear-gradient(to bottom, transparent 82%, #000 100%); filter: blur(1px); }
 #pm-stage.mirror .pm-ref { display: block; }
 #pm-stage .pm-slot.masked .pm-spr, #pm-stage .pm-slot.masked .pm-ref { filter: brightness(0) drop-shadow(0 0 2px #fff6); }
@@ -31,13 +40,16 @@
 #pm-stage .pm-nm { position: absolute; left: 50%; z-index: 2; max-width: var(--nw, calc(var(--iw, 100%) + var(--pm-ns) * 3)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
   transform: translate(calc(-50% + var(--pm-nx) + var(--nfx, 0px)), calc(var(--pm-ny) + var(--nfy, 0px))); opacity: var(--pm-nop); transition: opacity var(--pm-dur) ease;
   font-family: var(--pm-nf); font-size: var(--pm-ns); font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--nc); line-height: 1.1; text-shadow: 0 2px 6px #000, 0 0 2px #000; }
-#pm-stage.nm-top .pm-nm { top: calc(var(--nt, 0px) - var(--oy) - var(--pm-sy) + 4px); } #pm-stage.nm-bottom .pm-nm { bottom: calc(var(--pm-mh) + 8px); } #pm-stage.nm-above .pm-nm { bottom: calc(100% + 6px); }
+#pm-stage.nm-top .pm-nm { top: calc(var(--nt, 0px) - var(--oy) - var(--pm-sy) + 4px); } #pm-stage.nm-bottom .pm-nm { bottom: 8px; } #pm-stage.nm-above .pm-nm { bottom: calc(100% + 6px); }
 #pm-stage .pm-nm span { display: inline; padding: .28em .4em; }
 #pm-stage .pm-chev { display: none; }
 /* 4.0.1 : noms sobres — pas de fond ; « Trait sous le nom » = une ligne fine qui s'efface sur les côtés */
 #pm-stage .pm-nm span { font-weight: 600; text-shadow: 0 1px 2px #000, 0 2px 10px #000c; }
 #pm-stage.plate .pm-nm span { padding: .2em .9em .32em; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--nc) 70%, transparent) 25%, color-mix(in srgb, var(--nc) 70%, transparent) 75%, transparent) bottom / 100% 1px no-repeat; }
-#pm-stage .pm-slot.talk .pm-nm span { color: #fff; }
+#pm-stage .pm-slot.talk .pm-nm span {
+  color: #fff;
+  text-shadow: 0 1px 2px #000, 0 0 10px color-mix(in srgb, var(--pm-acc) calc(var(--pm-glow) * 100%), transparent);
+}
 #pm-stage.plate .pm-slot.talk .pm-nm span { background-image: linear-gradient(90deg, transparent, var(--pm-acc) 25%, var(--pm-acc) 75%, transparent); }
 #pm-stage.nm-spk-only .pm-slot:not(.talk) .pm-nm, #pm-stage .pm-slot.leave .pm-nm, #pm-stage .pm-slot.noname .pm-nm { opacity: 0; }
 #pm-stage .pm-slot.unknown .pm-nm { letter-spacing: .3em; }
@@ -85,12 +97,18 @@
 /* le reflet au sol suit le cadre */
 #pm-stage .pm-slot:not([data-fr="none"]) .pm-ref { -webkit-mask-image: linear-gradient(to bottom, transparent 70%, #000 100%); mask-image: linear-gradient(to bottom, transparent 70%, #000 100%); }
 
-/* ═══════ 4.1 — noms seulement : une rangée de noms, chacun déplie son personnage ═══════ */
-#pm-stage.fold .pm-nm { top: auto; bottom: 0; height: var(--pm-tab); display: flex; align-items: center; justify-content: center; gap: .45em; max-width: var(--nw, none); opacity: var(--pm-nop) !important; }
+/* ═══════ Mode Dépli : une rangée de noms, chacun déplie son personnage ═══════ */
+#pm-stage.fold .pm-nm { top: auto; bottom: calc(-1 * var(--pm-tab)); height: var(--pm-tab); display: flex; align-items: center; justify-content: center; gap: .45em; max-width: var(--nw, none); opacity: var(--pm-nop) !important; }
 #pm-stage.fold .pm-nm span { padding: 0 .6em; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #pm-stage.fold .pm-nm { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--gc) 55%, transparent) 20%, color-mix(in srgb, var(--gc) 55%, transparent) 80%, transparent) bottom / 100% 2px no-repeat; }
 #pm-stage.fold .pm-slot.talk .pm-nm { background-image: linear-gradient(90deg, transparent, var(--pm-acc) 20%, var(--pm-acc) 80%, transparent); }
-#pm-stage.fold .pm-slot.dn { opacity: 1; transform: none; filter: none; }
+/* En mode Dépli, seuls les personnages s’estompent. Les noms restent
+   alignés et cliquables, même quand un autre personnage prend la parole. */
+#pm-stage.fold .pm-slot.off, #pm-stage.fold .pm-slot.dn { opacity: 1; transform: none; filter: none; }
+#pm-stage.fold .pm-slot.off:not(.dn) .pm-fig {
+  --pm-fold-scale: var(--pm-sc); opacity: var(--pm-op);
+  filter: brightness(var(--pm-dim)) saturate(.85);
+}
 #pm-stage.fold .pm-slot.dn .pm-fig { opacity: 0; transform: translate(-50%, 18%) scale(.92); pointer-events: none; }
 #pm-stage.fold .pm-slot.dn .pm-spr { pointer-events: none; }
 #pm-stage.fold.gm .pm-nm { pointer-events: auto; cursor: pointer; }

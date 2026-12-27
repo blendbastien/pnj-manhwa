@@ -27,7 +27,7 @@ export async function cropPortrait(id) {
     <div class="box"><img src="${esc(v.sprite)}" draggable="false" alt=""></div>
     <p class="hint">Glisse l'image pour la cadrer, molette pour zoomer.</p>
     <label class="f"><span>Zoom</span><input type="range" name="z" min="${ZMIN}" max="${ZMAX}" step="1" value="${c.z}"><output>${Math.round(c.z)} %</output></label>
-    ${cover ? `<p class="hint">Toutes les cases ont la même forme (Paramètres › Personnages › « Rempli : forme des cases »).</p>`
+    ${cover ? `<p class="hint">Règle la largeur commune dans Paramètres › En bas › Disposition.</p>`
       : `<label class="f"><span>Forme du cadre</span><input type="range" name="ar" min="40" max="160" step="1" value="${c.ar}"><output>${Math.round(c.ar)} %</output></label>
     <div class="shapes">${SHAPES.map(([a, n]) => `<a data-ar="${a}"><i style="aspect-ratio:${a} / 100"></i>${n}</a>`).join("")}</div>`}
     <div class="acts"><a data-c="center"><i class="fa-solid fa-rotate-left"></i> Recentrer</a>${cur ? `<a data-c="none" class="danger"><i class="fa-solid fa-expand"></i> ${cover ? "Cadrage d'origine" : "Image entière (sans cadrage)"}</a>` : ""}</div></div>`;

@@ -1,10 +1,10 @@
-/* Portrait - Manhwa 4.1 — la scène à l'écran (joueurs et MJ), façon visual novel.
-   Une rangée en bas de l'écran : par défaut les personnages se serrent (chacun prend la largeur de son image), ou emplacements fixes.
+/* Portrait - Manhwa — la scène à l'écran (joueurs et MJ), façon visual novel.
+   Une rangée en bas de l’écran. Chaque portrait grandit vers le haut dans son emplacement.
    Chaque personnage : son image (sprite détouré conseillé) dans un cadre facultatif (arrondi, carré, science-fiction, médiéval, verre, manhwa), son reflet au sol, son nom.
-   Mode « noms seulement » : il ne reste qu'une rangée de noms, le MJ déplie / replie chaque personnage en cliquant sur son nom.
+   Mode Dépli : il ne reste qu'une rangée de noms, le MJ déplie / replie chaque personnage en cliquant sur son nom.
    MJ : glisser un personnage (ou son nom) pour changer sa place, le lever bien haut pour le retirer ; déposer un acteur sur la bande du bas pour l'ajouter ;
    clic droit sur un personnage : même menu que dans la régie ; roue crantée : Paramètres. */
-import { MOD, FONT_CSS, updateData, readData, readScene, updateScene, sceneGroup, prune, npcView, ensureNpc, rootOf, visibleFor, lookOf, showOf, uid } from "./main.js";
+import { MOD, LOOK_DEFAULT, FONT_CSS, updateData, readData, readScene, updateScene, sceneGroup, prune, npcView, ensureNpc, rootOf, visibleFor, lookOf, showOf, uid } from "./main.js";
 import { isPaused, portraitMenu, removeEverywhere, toggleSpeaker } from "./manager.js";
 import { StyleApp } from "./style.js";
 import { cropPortrait } from "./crop.js";
@@ -39,10 +39,10 @@ export class Stage {
   static sharpen() { clearTimeout(Stage._shT); Stage._shT = setTimeout(() => { const dpr = window.devicePixelRatio || 1;
     for (const n of document.querySelectorAll("#pm-stage .pm-row > .pm-slot:not(.leave):not(.out):not(.dn)")) { const src = n._src, nat = n._nat; if (!src || !nat) continue;
       const ih = parseFloat(n.style.getPropertyValue("--ih")) || 0, iw = parseFloat(n.style.getPropertyValue("--iw")) || 0, os = parseFloat(n.style.getPropertyValue("--os")) || 1; if (!ih || !iw) continue;
-      const box = n.classList.contains("box"); const k = box ? Math.max(iw / nat[0], ih / nat[1]) * (parseFloat(n.style.getPropertyValue("--cz")) || 1) : Math.min(iw / nat[0], ih / nat[1]);
+      const k = Math.max(iw / nat[0], ih / nat[1]) * (parseFloat(n.style.getPropertyValue("--cz")) || 1);
       const px = Math.round(nat[1] * k * os * dpr * OVER); if (n._px === px && n._pxSrc === src) continue; n._px = px; n._pxSrc = src;
       sized(src, px).then(u => { if (n._src !== src || n._px !== px) return; const want = u || src; for (const im of n.querySelectorAll(".pm-pic img")) if (im.getAttribute("src") !== want) im.setAttribute("src", want); }); } }, 160); }
-  static applyBounds(n, b) { if (b !== undefined) n._bbRaw = b || null; b = n.classList.contains("box") ? null : n._bbRaw; n._bb = b || null; const pc = v => `${((v || 0) * 100).toFixed(2)}%`;
+  static applyBounds(n, b) { if (b !== undefined) n._bbRaw = b || null; b = n.classList.contains("box") ? null : n._bbRaw; n._bb = b || null; if (!b) n.style.removeProperty("--focus"); const pc = v => `${((v || 0) * 100).toFixed(2)}%`;
     for (const k of ["l", "t", "r", "b"]) n.style.setProperty(`--b${k}`, pc(b?.[k])); n.classList.toggle("bb", !!b && (b.l > .005 || b.t > .005 || b.r > .005 || b.b > .005)); }
   /** 4.3 : image « en case » — soit tout le monde (mode « Rempli » : cases identiques), soit ce personnage seulement (recadré).
       c = { x, y, z, ar } ou null. Dans une case, l'image remplit, se place en x / y, se zoome en z ; les marges du sprite ne comptent plus. */
@@ -64,17 +64,30 @@ export class Stage {
     return out.map((x, i) => [x, rank(x.v.id, i)]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
   }
   static look(scene = readScene(), data = readData()) { return { ...lookOf(scene, data), ...(Stage._preview || {}) }; }
-  static preview(patch) { Stage._preview = patch ? { ...(Stage._preview || {}), ...patch } : null; Stage.refresh(); }
+  static preview(patch) {
+    Stage._preview = patch ? { ...Stage._preview, ...patch } : null;
+    const el = document.getElementById("pm-stage");
+    // Pas de reconstruction des portraits à chaque mouvement du curseur.
+    if (el && patch?.slotH != null && Object.keys(patch).length === 1) {
+      const k = num(game.settings.get(MOD, "playerScale"), 1) || 1;
+      el.style.setProperty("--pm-h", `${(num(patch.slotH, 64) * k).toFixed(2)}vh`);
+      return Stage.layout();
+    }
+    Stage.refresh();
+  }
   static tabH(L) { const k = num(game.settings.get(MOD, "playerScale"), 1) || 1; return L.fold ? Math.round(num(L.nmSize, 19) * k * 2.1) : 0; }
 
   static refresh() {
     const el = Stage.el(); const scene = readScene(), data = readData(); const L = Stage.look(scene, data); const views = Stage.views(scene, data); const isGM = game.user.isGM;
     const k = num(game.settings.get(MOD, "playerScale"), 1) || 1; const fold = !!L.fold;
-    el.className = `on${isGM ? " gm" : ""}${L.mirror ? " mirror" : ""}${L.nmPlate ? " plate" : ""} nm-${fold ? "tab" : L.nmPos} fit-${L.spriteFit}${L.nmOthers || fold ? "" : " nm-spk-only"}${fold ? " fold" : ""}`;
+    el.className = `on${isGM ? " gm" : ""}${L.mirror && !fold ? " mirror" : ""}${L.nmPlate ? " plate" : ""} nm-${fold ? "tab" : L.nmPos} fit-${L.spriteFit}${L.nmOthers || fold ? "" : " nm-spk-only"}${fold ? " fold" : ""}`;
+    // Reflet et retrait restent à leur taille de référence pendant un réglage
+    // de hauteur. Leurs pourcentages historiques se rapportaient à 64 vh.
+    const offset = percent => `${(percent * LOOK_DEFAULT.slotH * k / 100).toFixed(3)}vh`;
     const v = { h: `${(num(L.slotH, 64) * k).toFixed(2)}vh`, y: `${Math.max(0, num(L.y))}px`, side: `${num(L.side, 72)}px`, r: `${num(L.radius, 14)}px`,
       frw: `${num(L.frW, 2)}px`, frc: L.frColor || "#bfe6ff", frop: num(L.frOp, 85) / 100, frglow: num(L.frGlow, 30) / 100, frbg: num(L.frBg, 0) / 100,
-      mop: num(L.mirrorOp, 22) / 100, mh: `${L.mirror && !fold ? num(L.mirrorH, 9) : 0}%`, sy: `${num(L.spriteY)}px`, tab: `${Stage.tabH(L)}px`,
-      sink: `${num(L.sink, 9)}%`, op: num(L.op, 45) / 100, iop: num(L.idleOp, 100) / 100, dim: (1 - num(L.dim, 30) / 100).toFixed(2), sc: num(L.sc, 96) / 100, glow: num(L.glow, 45) / 100, acc: L.accent, dur: `${num(L.dur, 450)}ms`,
+      mop: num(L.mirrorOp, 22) / 100, mh: offset(L.mirror && !fold ? num(L.mirrorH, 9) : 0), sy: `${num(L.spriteY)}px`, tab: `${Stage.tabH(L)}px`,
+      sink: offset(num(L.sink, 9)), op: num(L.op, 45) / 100, iop: num(L.idleOp, 100) / 100, dim: (1 - num(L.dim, 30) / 100).toFixed(2), sc: num(L.sc, 96) / 100, glow: num(L.glow, 45) / 100, acc: L.accent, dur: `${num(L.dur, 450)}ms`,
       nf: FONT_CSS[L.nmFont] || FONT_CSS.sans, ns: `${Math.round(num(L.nmSize, 19) * k)}px`, nc: L.nmColor, nop: num(L.nmOp, 100) / 100, nx: `${num(L.nmX)}px`, ny: `${num(L.nmY)}px` };
     el.style.cssText = Object.entries(v).map(([a, b]) => `--pm-${a}:${b}`).join(";");
     let row = el.querySelector(":scope > .pm-row"); if (!row) { row = document.createElement("div"); row.className = "pm-row"; el.appendChild(row); }
@@ -144,30 +157,36 @@ export class Stage {
       Stage.layout();
     });
   }
-  /** place les personnages : serrés (par défaut) ou emplacements fixes. Ceux qui n'ont pas la place vont dans la colonne de droite (petits carrés). */
+  /** Réserver la colonne de droite aux portraits sans emplacement. */
   static layout(L = null) {
     const el = document.getElementById("pm-stage"); const row = el?.querySelector(".pm-row"); if (!row) return; L ||= Stage.look();
-    const gap = L.layout === "slots" ? Math.max(0, num(L.gap, 16)) : num(L.gap, 16);
     const kids = [...row.querySelectorAll(":scope > .pm-slot:not(.leave)")];
     el.querySelector(":scope > .pm-overflow")?.remove();
-    const tab = Stage.tabH(L);
-    /* noms seulement : la rangée de noms se pose au-dessus de la barre de macros pour rester cliquable */
+    /* Mode Dépli : la rangée de noms se pose au-dessus de la barre de macros pour rester cliquable */
     const base = Stage.rightLimit(); el.style.setProperty("--pm-rlim", `${base}px`); el.style.setProperty("--pm-right", `${base}px`);
     /* 4.3 : toute barre de l'interface posée en bas sous la rangée (macros, outils de la fiche…) soulève la rangée ENTIÈRE, personnages compris :
        avant, seuls les noms gênés montaient, à des hauteurs différentes, par-dessus le bas des portraits */
-    let lift = 0; if (L.fold) { const H = innerHeight; const r0 = row.getBoundingClientRect(); for (let x = r0.left + 12; x < r0.right - 8; x += 48) { const b = Stage.blockerAt(x, H - 6); if (b && b.top > H * 0.5) lift = Math.max(lift, H - b.top + 4); } }
+    let lift = L.fold ? 4 : 0; if (L.fold) { const H = innerHeight; const r0 = row.getBoundingClientRect(); for (let x = r0.left + 12; x < r0.right - 8; x += 48) { const b = Stage.blockerAt(x, H - 6); if (b && b.top > H * 0.5) lift = Math.max(lift, H - b.top + 4); } }
     el.style.setProperty("--pm-lift", `${Math.round(lift)}px`);
     if (!row.clientWidth) return;
-    let res = L.layout === "slots" ? Stage.fitSlots(L, row, kids, gap, tab) : Stage.fitCompact(L, row, kids, gap, tab);
-    if (res.out.length) { el.style.setProperty("--pm-right", `${base + Stage.COLW + 12}px`); res = L.layout === "slots" ? Stage.fitSlots(L, row, kids, gap, tab) : Stage.fitCompact(L, row, kids, gap, tab); }
+    let res = Stage.fitSlots(L, row, kids);
+    if (res.out.length) { el.style.setProperty("--pm-right", `${base + Stage.COLW + 12}px`); res = Stage.fitSlots(L, row, kids); }
     const out = new Set(res.out);
     for (const kk of kids) { kk.classList.toggle("out", out.has(kk)); kk.classList.remove("over"); }
-    for (const v of res.vis) { const kk = v.n; const os = parseFloat(kk.style.getPropertyValue("--os")) || 1;
-      kk.style.left = `${v.left.toFixed(1)}px`; kk.style.width = `${v.width.toFixed(1)}px`;
-      kk.style.setProperty("--ih", `${v.ih.toFixed(1)}px`); kk.style.setProperty("--iw", `${v.iw.toFixed(1)}px`); kk.style.setProperty("--nt", `${Math.max(0, res.figH - v.ih * os * (1 - (kk._bb?.t || 0))).toFixed(1)}px`); }
+    for (const {n, left, width, ih, iw} of res.vis) {
+      const scale = parseFloat(n.style.getPropertyValue("--os")) || 1;
+      n.style.left = `${left.toFixed(1)}px`;
+      n.style.width = `${width.toFixed(1)}px`;
+      n.style.setProperty("--ih", `${ih}px`);
+      n.style.setProperty("--iw", `${iw.toFixed(2)}px`);
+      const b = n._bb;
+      const drawn = ih * scale * (1 - (b?.t || 0) - (b?.b || 0));
+      n.style.setProperty("--nt", `${(ih - drawn).toFixed(1)}px`);
+      if (b) Stage.centerSprite(n, ih, iw, b);
+    }
     /* place pour chaque nom = jusqu'à mi-chemin de ses voisins : un nom trop long est raccourci (…) au lieu d'empiéter */
-    const avail = row.clientWidth; const cs = res.vis.map(v => v.left + v.width / 2);
-    res.vis.forEach((v, i) => { const lb = i ? (cs[i - 1] + cs[i]) / 2 : 0; const rb = i < cs.length - 1 ? (cs[i] + cs[i + 1]) / 2 : avail; v.n.style.setProperty("--nw", `${(L.fold ? Math.max(40, v.width) : Math.max(40, 2 * Math.min(cs[i] - lb, rb - cs[i]) - 8)).toFixed(0)}px`); });
+    const avail = res.avail; const cs = res.vis.map(v => v.left + v.width / 2);
+    res.vis.forEach((v, i) => { const lb = i ? (cs[i - 1] + cs[i]) / 2 : 0; const rb = i < cs.length - 1 ? (cs[i] + cs[i + 1]) / 2 : avail; v.n.style.setProperty("--nw", `${(Math.max(1, Math.min(v.width, 2 * Math.min(cs[i] - lb, rb - cs[i]) - 4))).toFixed(0)}px`); });
     Stage._vis = res.vis.map(v => v.n.dataset.id);
     Stage.renderCol(el, res.out, L); Stage.sharpen();
     Stage.placeTools(el, row, res.vis.map(v => v.n));
@@ -187,44 +206,61 @@ export class Stage {
   /** ordre de priorité pour avoir une place : les orateurs d'abord, puis l'ordre choisi */
   static priority(kids) { return [...kids.filter(k => k.classList.contains("talk")), ...kids.filter(k => !k.classList.contains("talk"))]; }
   static ratio(kk) { if (kk.dataset.ar) return Number(kk.dataset.ar) || 0.85; return kk._nat ? kk._nat[0] / kk._nat[1] : 0.55; }
-  /* serrés : chacun prend la largeur de son image à la hauteur choisie ; trop large : tous rapetissent ensemble (jusqu'à 55 %) ;
-     au-delà, les derniers vont dans la colonne. Mode noms seulement : un personnage replié ne prend que la largeur de son nom. */
-  static fitCompact(L, row, kids, gap, tab = 0) {
-    const avail = row.clientWidth; const H0 = row.clientHeight; const mh = L.mirror && !L.fold ? H0 * num(L.mirrorH, 9) / 100 : 0; const figH = Math.max(10, H0 - mh - tab); const minIh = figH * 0.55;
-    /* 4.3 : un nom très long ne prend plus toute la place : au-delà de 12 fois la taille des lettres il est raccourci (…) */
-    const cap = Math.round(num(L.nmSize, 19) * (num(game.settings.get(MOD, "playerScale"), 1) || 1) * 12);
-    const info = new Map(kids.map(kk => { const dn = kk.classList.contains("dn"); const sp = kk.querySelector(".pm-nm span"), ch = kk.querySelector(".pm-chev"); const tw = L.fold ? Math.min(cap, Math.ceil((sp?.scrollWidth || 80) + (ch?.offsetWidth ? ch.offsetWidth + 8 : 0) + 14)) : 0; return [kk, { dn, tw, r: dn ? 0 : Stage.ratio(kk) }]; }));
-    const minW = kk => { const o = info.get(kk); return o.dn ? o.tw : Math.max(o.r * minIh, o.tw); };
-    const keep = new Set(); let used = 0;
-    for (const kk of Stage.priority(kids)) { const w = minW(kk); const add = (keep.size ? gap : 0) + w; if (keep.size && used + add > avail) break; keep.add(kk); used += add; }
-    const vis = kids.filter(kk => keep.has(kk)); const out = kids.filter(kk => !keep.has(kk)); const n = vis.length; if (!n) return { vis: [], out, figH };
-    const fixed = vis.reduce((t, kk) => t + (info.get(kk).dn ? info.get(kk).tw : 0), 0); const sumR = vis.reduce((t, kk) => t + info.get(kk).r, 0);
-    const room = avail - gap * (n - 1) - fixed; let ih = figH; if (sumR && sumR * ih > room) ih = Math.max(minIh, room / sumR);
-    const w = vis.map(kk => { const o = info.get(kk); return o.dn ? o.tw : Math.min(avail, Math.max(o.r * ih, o.tw)); });
-    const total = w.reduce((t, x) => t + x, 0) + gap * (n - 1);
-    let x = L.align === "left" ? 0 : L.align === "right" ? avail - total : (avail - total) / 2; x = Math.max(0, Math.min(x, avail - total)) || 0;
-    const res = vis.map((kk, i) => { const o = info.get(kk); const v = { n: kk, left: x, width: w[i], ih, iw: o.dn ? w[i] : Math.min(w[i], o.r * ih) }; x += w[i] + gap; return v; });
-    return { vis: res, out, figH };
+  /** Quand le fichier est plus large que la case, rogner les marges
+      transparentes avant le dessin. Le cadre suit la partie visible. */
+  static centerSprite(n, height, width, b) {
+    const natural = height * Stage.ratio(n);
+    const excess = Math.max(0, natural - width);
+    const left = Math.min(excess, Math.max(0, (excess + (b.l - b.r) * natural) / 2));
+    n.style.setProperty("--focus", excess ? `${(left / excess * 100).toFixed(3)}%` : "50%");
+    n.style.setProperty("--bl", `${Math.max(0, b.l * natural - left).toFixed(2)}px`);
+    n.style.setProperty("--br", `${Math.max(0, b.r * natural - (excess - left)).toFixed(2)}px`);
   }
-  /* emplacements fixes : nombre = largeur disponible / (largeur + écart), ou nombre fixé ; un personnage peut avoir son emplacement fixe ;
-     même hauteur pour tous (la plus grande qui laisse chacun dans 1,35 × la largeur de son emplacement) ; ceux sans emplacement vont dans la colonne */
-  static fitSlots(L, row, kids, gap, tab = 0) {
-    const k = num(game.settings.get(MOD, "playerScale"), 1) || 1; const avail = row.clientWidth; let w = Math.max(60, num(L.slotW, 300) * k);
-    const N = num(L.count) > 0 ? Math.max(1, Math.round(num(L.count))) : Math.max(1, Math.floor((avail + gap) / (w + gap)));
-    if (w * N + gap * (N - 1) > avail) w = Math.max(40, (avail - gap * (N - 1)) / N);
-    const idx = new Map(); const used = new Set();
-    for (const kk of kids) { const sl = Number(kk.dataset.slot) || 0; if (sl > 0 && sl <= N && !used.has(sl - 1)) { idx.set(kk, sl - 1); used.add(sl - 1); } }
-    const anyFixed = used.size > 0; let free = 0;
-    for (const kk of Stage.priority(kids)) { if (idx.has(kk)) continue; while (free < N && used.has(free)) free++; if (free >= N) break; idx.set(kk, free); used.add(free); }
-    if (!anyFixed) { const ordered = kids.filter(kk => idx.has(kk)); ordered.forEach((kk, i) => idx.set(kk, i)); }
-    const vis = kids.filter(kk => idx.has(kk)); const out = kids.filter(kk => !idx.has(kk));
-    const cols = anyFixed ? N : vis.length; const total = cols * w + gap * Math.max(0, cols - 1);
-    const x0 = Math.max(0, L.align === "left" ? 0 : L.align === "right" ? avail - total : (avail - total) / 2);
-    const H = row.clientHeight; const mh = L.mirror && !L.fold ? H * num(L.mirrorH, 9) / 100 : 0; const figH = H - mh - tab;
-    /* image entière : même hauteur pour tous ; en case (Rempli ou recadré) : la case tient dans l'emplacement en gardant sa forme */
-    let common = figH; for (const kk of vis) if (!kk.dataset.ar) common = Math.min(common, (w * 1.35) / Stage.ratio(kk));
-    const res = vis.map(kk => { const ar = Number(kk.dataset.ar) || 0; const ih = Math.min(ar ? figH : common, w / (ar || Stage.ratio(kk))); return { n: kk, left: x0 + idx.get(kk) * (w + gap), width: w, ih, iw: Math.min(w, ih * (ar || Stage.ratio(kk))) }; });
-    return { vis: res, out, figH };
+
+  /** La largeur choisit le nombre de places et l'espacement des centres.
+      La hauteur ne dépend ni de la largeur ni des autres personnages. */
+  static fitSlots(L, row, kids) {
+    const avail = row.clientWidth;
+    const ih = row.clientHeight;
+    const k = num(game.settings.get(MOD, "playerScale"), 1) || 1;
+    let width = Math.min(avail, Math.max(60, num(L.slotW, 300) * k));
+    // Un écart négatif autorise le chevauchement voulu sans inverser l'ordre.
+    let gap = Math.max(40 - width, num(L.gap, 16));
+    const maxCount = Math.max(1, Math.floor(avail / 40));
+    const requested = Math.round(num(L.count));
+    const count = requested > 0 ? Math.min(requested, maxCount)
+      : Math.max(1, Math.floor((avail + gap) / (width + gap)));
+    if (count > 1) {
+      gap = Math.min(gap, (avail - count * 40) / (count - 1));
+      width = Math.min(width, (avail - (count - 1) * gap) / count);
+    }
+    const seats = new Map(), taken = new Set();
+    for (const n of kids) {
+      const pos = Number(n.dataset.slot) - 1;
+      if (Number.isInteger(pos) && pos >= 0 && pos < count && !taken.has(pos)) {
+        seats.set(n, pos);
+        taken.add(pos);
+      }
+    }
+    const pinned = taken.size > 0;
+    let next = 0;
+    for (const n of Stage.priority(kids)) {
+      if (seats.has(n)) continue;
+      while (taken.has(next)) next++;
+      if (next >= count) break;
+      seats.set(n, next++);
+    }
+    const visible = kids.filter(n => seats.has(n));
+    const out = kids.filter(n => !seats.has(n));
+    const cols = pinned ? count : visible.length;
+    const room = Math.max(0, avail - cols * width - Math.max(0, cols - 1) * gap);
+    const start = L.align === "left" ? 0 : L.align === "right" ? room : room / 2;
+    const vis = visible.map((n, i) => ({
+      n, left: start + (pinned ? seats.get(n) : i) * (width + gap),
+      width, ih, iw: Math.min(width, ih * Stage.ratio(n))
+    }));
+    if (pinned) vis.sort((a, b) => a.left - b.left);
+    return { vis, out, avail };
   }
   /** colonne de droite : un petit carré par personnage qui n'a pas de place dans la rangée (clic : le faire entrer, glisser : choisir sa place) */
   static renderCol(el, out, L) {
@@ -257,13 +293,13 @@ export class Stage {
     for (const nm of row.querySelectorAll(":scope > .pm-slot:not(.leave):not(.out) > .pm-nm")) {
       nm.style.setProperty("--nfx", "0px"); nm.style.setProperty("--nfy", "0px"); const r = nm.getBoundingClientRect(); if (!r.width || getComputedStyle(nm).opacity === "0") continue;
       let dx = 0; if (r.right > rr.right) dx = rr.right - r.right; if (r.left + dx < rr.left) dx = rr.left - r.left;
-      let dy = 0; if (r.bottom > H - 4) dy = H - 4 - r.bottom;
+      let dy = Math.max(4 - r.top, Math.min(0, H - 4 - r.bottom));
       for (let k = 0; k < 4; k++) { const top = r.top + dy, bot = r.bottom + dy, L = r.left + dx, R = r.right + dx; let hit = null;
         for (const x of [L + 3, (L + R) / 2, R - 3]) for (const y of [bot - 2, (top + bot) / 2, top + 2]) { const b = blocker(x, y); if (b && (!hit || b.top < hit.top)) hit = b; }
         if (!hit) break; dy += hit.top - 4 - bot; if (r.top + dy < 0) { dy = -r.top; break; } }
       if (dx) nm.style.setProperty("--nfx", `${Math.round(dx)}px`); if (dy) nm.style.setProperty("--nfy", `${Math.round(dy)}px`); lifts.push([nm, dy]);
     }
-    /* 4.3 : en « noms seulement » la rangée de noms reste droite : si un seul nom doit monter (une barre de l'interface dessous), tous montent autant */
+    /* 4.3 : en Mode Dépli la rangée de noms reste droite : si un seul nom doit monter (une barre de l'interface dessous), tous montent autant */
     if (el.classList.contains("fold") && lifts.length) { const m = Math.min(...lifts.map(x => x[1])); for (const [nm] of lifts) nm.style.setProperty("--nfy", `${Math.round(m)}px`); }
   }
   /** roue crantée (MJ) : juste après le dernier personnage, en bas, sans dépasser la rangée */
@@ -325,7 +361,7 @@ export class Stage {
       ghost.style.left = `${e.clientX - 28}px`; ghost.style.top = `${e.clientY - 28}px`; };
     const up = async e => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
       const full = Stage.order().filter(x => x !== id); const vis = (Stage._vis || []).filter(x => x !== id);
-      /* 4.2 : en « noms seulement », un personnage qu'on fait entrer depuis la colonne arrive déplié (réglage « foldOpen ») */
+      /* 4.2 : en Mode Dépli, un personnage qu'on fait entrer depuis la colonne arrive déplié (réglage « foldOpen ») */
       const L = Stage.look(); const open = s => { if (L.fold && L.foldOpen !== false && !(s.up || []).includes(id)) s.up = [...(s.up || []), id]; };
       /* clic : il prend la place du dernier personnage visible QUI NE PARLE PAS (un orateur garde toujours sa place, donc passer devant lui ne servait à rien) */
       if (!ghost) { const talks = v => document.querySelector(`#pm-stage .pm-slot[data-id="${CSS.escape(v)}"]`)?.classList.contains("talk"); const last = [...vis].reverse().find(v => !talks(v)) || vis[vis.length - 1];

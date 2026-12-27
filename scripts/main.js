@@ -16,16 +16,15 @@ export const NAME_FONTS = { sans: "Rajdhani", title: "Orbitron", serif: "Cinzel"
 export const FONT_CSS = { sans: "'Rajdhani', sans-serif", title: "'Orbitron', sans-serif", serif: "'Cinzel', serif", mono: "'Share Tech Mono', monospace", plain: "'Signika', sans-serif", display: "'Audiowide', sans-serif", brush: "'Permanent Marker', cursive", gothic: "'UnifrakturCook', serif" };
 /* style de la scène : emplacements en bas de l'écran (leur nombre vient de leur largeur et de l'écart), verre / miroir, noms, orateur */
 export const LOOK_DEFAULT = {
-  layout: "compact", count: 0, slotW: 300, slotH: 64, gap: 16, align: "center", y: 0, side: 72, idleOp: 100,
+  layout: "slots", count: 0, slotW: 300, slotH: 64, gap: 16, align: "center", y: 0, side: 72, idleOp: 100,
   frame: "none", radius: 14, frW: 2, frColor: "#bfe6ff", frOp: 85, frGlow: 30, frBg: 0, fold: false, foldOpen: true, mirror: true, mirrorOp: 22, mirrorH: 9,
   spriteFit: "contain", boxAR: 85, spriteY: 0,
   sink: 9, op: 45, dim: 30, sc: 96, glow: 45, accent: "#bfe6ff", dur: 450,
   nmPos: "top", nmFont: "sans", nmSize: 19, nmColor: "#ffffff", nmPlate: true, nmOp: 100, nmX: 0, nmY: 0, nmOthers: true
 };
 export const LOOK_CHOICES = {
-  layout: { compact: "Serrés : chacun prend sa largeur (par défaut)", slots: "Emplacements de largeur fixe" },
   align: { center: "Centrés", left: "À gauche", right: "À droite" },
-  spriteFit: { contain: "Entier : chacun à la largeur de son image", cover: "Rempli : cases identiques, image recadrée" },
+  spriteFit: { contain: "Hauteur entière, largeur selon l’image", cover: "Rempli, cases de même format" },
   nmPos: { top: "Sur la tête", bottom: "En bas", above: "Au-dessus de l'emplacement" },
   frame: { none: "Aucun (sprite libre)", round: "Arrondi", square: "Carré", scifi: "Science-fiction", medieval: "Médiéval", glass: "Verre", manhwa: "Manhwa (trait net, ombre décalée)" }
 };
@@ -103,6 +102,9 @@ export function getScene() {
   for (const g of s.groups) g.shown ||= [];
   if (!Array.isArray(s.up)) s.up = []; if (!Array.isArray(s.order)) s.order = [];
   s.style ||= {}; s.style.look = { ...LOOK_DEFAULT, ...(s.style.look || {}) };
+  // Les anciens mondes gardent leurs dimensions et leurs autres préférences.
+  // Normaliser la copie en mémoire sans écrire dans le monde à l'ouverture.
+  s.style.look.layout = "slots";
   if (s.style.look.nmPos === "pane") s.style.look.nmPos = "top";   /* 4.1 : plus de plaque de verre */
   if (!s.pan || typeof s.pan !== "object") s.pan = PAN_SCENE(); s.pan.style = { ...PAN_DEFAULT, ...(s.pan.style || {}) }; s.pan.merged ||= {}; s.pan.panels ||= {};
   /* 4.6 : « devant » = au milieu par défaut. Un monde qui n'a jamais affiché de panneaux gardait « En haut » sans l'avoir choisi */
@@ -119,7 +121,7 @@ export function lookOf(scene = readScene(), data = readData(), user = game.user)
     if (!entry.shown.length || showOf(data, scene, entry.id) === "panels") continue;
     const g = rootOf(data, entry.id);
     if (!g || !visibleFor(data, g, user)) continue;
-    for (const [k, v] of Object.entries(g.look || {})) if (v !== "" && v !== null && v !== undefined) L[k] = v;
+    for (const [k, v] of Object.entries(g.look || {})) if (k !== "layout" && v !== "" && v !== null && v !== undefined) L[k] = v;
     break;
   }
   return L;

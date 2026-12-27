@@ -63,6 +63,38 @@
 }
 .pm-sty [data-a="catdel"] { color: #ffafb2; }
 .pm-sty [data-a="catdel"]:hover { background: #422b31; border-color: #ad7279; }
+
+/* La palette et les nuances restent dans le flux du formulaire. */
+.pm-sty .pm-palette { align-items: start; padding: 5px 0; }
+.pm-sty .pm-color-tools { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.pm-sty .pm-custom {
+  display: inline-flex; gap: 8px; align-items: center; cursor: pointer; border-radius: 6px;
+}
+.pm-sty .pm-custom input { padding: 0; width: 30px; height: 26px; border: 0; background: transparent; }
+.pm-sty .pm-custom input::-webkit-color-swatch-wrapper { padding: 2px; }
+.pm-sty .pm-custom input::-webkit-color-swatch { border-radius: 5px; border: 1px solid #fff3; }
+.pm-sty .pm-custom output { font: 12px ui-monospace, monospace; color: #dfedee; }
+.pm-sty [data-a="shades"] { height: 27px; color: #bccdd4; font-size: 12px; }
+.pm-sty [data-a="shades"] i { font-size: 10px; }
+.pm-sty [data-a="shades"][aria-expanded="true"] { border-color: #467f78; color: var(--mint); }
+.pm-sty [data-a="shades"][aria-expanded="true"] i { transform: rotate(180deg); }
+.pm-sty :is(.pm-swatches, .pm-shades) {
+  display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px;
+}
+.pm-sty .pm-shades[hidden] { display: none; }
+.pm-sty .pm-shades { border-top: 1px solid #41545d; margin-top: 8px; padding-top: 8px; }
+.pm-sty [data-a="swatch"] {
+  height: 37px; width: 100%; padding: 0; position: relative; border: 1px solid #ffffff30;
+  background: var(--swatch); border-radius: 7px; cursor: pointer;
+}
+.pm-sty [data-a="swatch"]:is(:hover, :focus-visible) {
+  background: var(--swatch); outline: 2px solid #e8fafa; outline-offset: 1px;
+}
+.pm-sty [data-a="swatch"][data-origin] { box-shadow: 0 0 0 2px #10181c, 0 0 0 3px var(--mint); }
+.pm-sty [data-a="swatch"][aria-pressed="true"]::after {
+  content: ""; display: block; width: 8px; height: 14px; border: solid white; border-width: 0 3px 3px 0;
+  transform: translateY(-1px) rotate(45deg); filter: drop-shadow(0 1px 2px #061216) drop-shadow(0 0 1px #061216);
+}
 @container settings (max-width: 495px) {
   .pm-sty .pm-stabs, .pm-sty .pm-options, .pm-sty section { padding: 9px; }
   .pm-sty .pm-f { grid-template-columns: minmax(0, 1fr); gap: 4px; }
@@ -71,9 +103,15 @@
   .pm-sty .pm-f.cb { gap: 8px; }
   .pm-sty .pm-catrow { grid-template-columns: 1fr 40px 32px; }
   .pm-sty .pm-catrow select { grid-row: 2; grid-column: 1 / -1; }
+  .pm-sty .pm-color-tools { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 5px 10px; margin-bottom: 5px; }
+  .pm-sty .pm-color-tools > span { flex: 1 1 118px; }
+  .pm-sty [data-a="shades"] { height: 33px; }
 }
 @container settings (max-width: 360px) {
   .pm-sty .pm-stabs i { display: none; }
   .pm-sty .pm-seg { flex-wrap: wrap; }
   .pm-sty .pm-seg button { flex-basis: 30%; }
+  .pm-sty .pm-color-tools > span { flex-basis: 100%; }
+  .pm-sty [data-a="shades"] { margin-left: auto; }
+  .pm-sty :is(.pm-swatches, .pm-shades) { gap: 5px; }
 }

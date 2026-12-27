@@ -473,6 +473,154 @@ def checks(page):
 
     print(f'OK {n} contrôles, scène et données restaurées')
 
+def bottom_checks(page):
+    """Rejouer les réglages d'un monde existant, puis piloter le véritable formulaire MJ."""
+    ev=page.evaluate
+    settings=page.locator('#pm-style')
+    n=0
+    def check(code):
+        nonlocal n
+        assert ev('Boolean('+code+')'), (code, ev('api.getScene().style.look'))
+        n+=1
+
+    original=ev("structuredClone([values.scene,values.playerScale])")
+    ev("""async()=>{
+        await game.settings.set(api.MOD,'playerScale',1);
+        const scene=structuredClone(values.scene);
+        Object.assign(scene.style.look,{
+            layout:'compact',slotW:220,slotH:45,count:1,side:10,y:30,gap:12,
+            frame:'square',frColor:'#32546b',accent:'#eab731',dur:0,
+            spriteFit:'contain',boxAR:75,fold:false,foldOpen:false,mirror:false,extension:23
+        });
+        scene.groups=[{id:'castleblack',shown:['lysandre','dorian']}];
+        scene.up=[];
+        scene.speakers=['lysandre'];
+        await game.settings.set(api.MOD,'scene',scene);
+        window.look=()=>api.readScene().style.look;
+        window.legacyScene=structuredClone(scene);
+        window.legacyData=JSON.stringify(values.data);
+        window.stage=document.querySelector('#pm-stage');
+        window.slot=()=>stage.querySelector('.pm-slot[data-id=lysandre]');
+        window.measure=()=>{
+            const image=slot().querySelector('.pm-spr');
+            const frame=slot().querySelector('.pm-frm').getBoundingClientRect();
+            const box=image.getBoundingClientRect();
+            // Une balise haute reste trompeuse si « contain » maintient l'image à sa taille initiale.
+            const height=getComputedStyle(image).objectFit==='contain'
+                ? Math.min(box.height,box.width*image.naturalHeight/image.naturalWidth) : box.height;
+            return {height,bottom:box.bottom,frameHeight:frame.height,frameBottom:frame.bottom};
+        };
+        window.writeCount=writes.length;
+    }""")
+    page.locator('#pm-manager [data-a=style]').click()
+    settings.locator('[data-tab=vn]').click()
+    check("look().layout==='slots' && api.lookOf().layout==='slots' && api.LOOK_DEFAULT.layout==='slots'")
+    check("JSON.stringify(values.scene)===JSON.stringify(legacyScene) && writes.length===writeCount")
+    check("Object.entries(legacyScene.style.look).every(([key,v])=>key==='layout'||look()[key]===v)")
+    check("look().slotW===220 && look().count===1 && !look().foldOpen && look().gap===12")
+    check("!document.querySelector('#pm-style [data-k=layout], #pm-style option[value=compact]')")
+    check("stage.querySelector('.pm-col [data-id=dorian]') && !slot().classList.contains('out')")
+    for key in ('slotH','spriteFit','boxAR','spriteY'):
+        check(f"""document.querySelectorAll('#pm-style [data-k={key}]').length===1 &&
+            document.querySelector('#pm-style [data-k={key}]').closest('section')
+            .querySelector('h4').textContent.trim()==='Disposition'""")
+    check("document.querySelector('#pm-style [data-k=fold]').closest('label').textContent.trim()==='Mode Dépli'")
+
+    # Vérifier les pixels affichés pendant l'aperçu et après validation, pas seulement la valeur du curseur.
+    height=settings.locator('[data-k=slotH]')
+    for fit in ('contain','cover'):
+        if fit=='cover':
+            settings.locator('[data-k=spriteFit]').select_option('cover')
+            settings.locator('[data-k=mirror]').check()
+            height.fill('45')
+        ev("window.low=measure(); window.writeCount=writes.length")
+        check("Math.abs(low.height-innerHeight*.45)<2 && Math.abs(low.frameHeight-low.height)<2")
+        height.evaluate("""async el=>{
+            el.value=75;
+            el.dispatchEvent(new Event('input',{bubbles:true}));
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+        }""")
+        ev("window.high=measure()")
+        check("writes.length===writeCount && look().slotH===45")
+        check("Math.abs(high.height-innerHeight*.75)<2 && Math.abs(high.frameHeight-high.height)<2")
+        check("Math.abs(high.bottom-low.bottom)<2 && Math.abs(high.frameBottom-low.frameBottom)<2")
+        height.dispatch_event('change')
+        check("writes.length===writeCount+1 && values.scene.style.look.slotH===75")
+        check("Math.abs(measure().height-high.height)<2 && Math.abs(measure().frameHeight-high.frameHeight)<2")
+        check("look().slotW===220 && look().layout==='slots' && look().count===1")
+
+    # Les palettes et leurs nuances agissent uniquement sur le réglage choisi.
+    def colors(loc):
+        return loc.evaluate_all('els=>els.map(el=>el.dataset.color)')
+    for key,other,css,custom in (('frColor','accent','--pm-frc','#000000'),('accent','frColor','--pm-acc','#ffffff')):
+        palette=settings.locator(f'[data-palette={key}]')
+        field=palette.locator(f'input[type=color][data-k={key}]')
+        expand=palette.locator('[data-a=shades]')
+        base=palette.locator('.pm-swatches [data-a=swatch][data-color]')
+        shades=palette.locator('.pm-shades [data-a=swatch][data-color]')
+        check(f"'{field.input_value()}'===look().{key}")
+        assert len(set(colors(base)))==16
+        original_other=ev(f'look().{other}')
+        main=base.first.get_attribute('data-color')
+        base.first.click()
+        check(f"look().{key}==='{main}' && stage.style.getPropertyValue('{css}').trim()==='{main}'")
+        check(f"'{field.input_value()}'==='{main}' && '{base.first.get_attribute('aria-pressed')}'==='true'")
+        ev("window.writeCount=writes.length")
+        base.first.click(button='right')
+        assert expand.get_attribute('aria-expanded')=='true' and shades.first.is_visible()
+        variants=colors(shades)
+        assert len(set(variants))==8 and main not in variants
+        base.first.click(button='right')
+        assert not shades.first.is_visible()
+        base.nth(1).click(button='right')
+        assert shades.first.is_visible() and colors(shades)!=variants
+        page.keyboard.press('Escape')
+        assert not shades.first.is_visible()
+        expand.click()
+        check("writes.length===writeCount && document.querySelectorAll('#pm-style .pm-shades:not([hidden])').length===1")
+        check("document.querySelector('#pm-style .pm-options').scrollWidth<=document.querySelector('#pm-style .pm-options').clientWidth+1")
+        shade=shades.first.get_attribute('data-color')
+        shades.first.click()
+        check(f"writes.length===writeCount+1 && look().{key}==='{shade}' && look().{other}==='{original_other}'")
+        check(f"'{field.input_value()}'==='{shade}' && stage.style.getPropertyValue('{css}').trim()==='{shade}'")
+        expand.click()
+        field.fill(custom)
+        check(f"look().{key}==='{custom}' && look().{other}==='{original_other}'")
+        expand.click()
+        assert len(set(colors(shades)))==8 and custom not in colors(shades)
+        expand.click()
+
+    # Le nom reste cliquable en mode Dépli, sans affecter l'orateur.
+    settings.locator('[data-k=fold]').check()
+    ev("()=>foundry.applications.instances.get('pm-style').close()")
+    ev("manager.element.style.visibility='hidden'")
+    check("stage.classList.contains('fold') && slot().classList.contains('dn')")
+    label=page.locator('#pm-stage .pm-slot[data-id=lysandre] .pm-nm')
+    label.click()
+    check("!slot().classList.contains('dn') && api.readScene().up.includes('lysandre')")
+    label.click()
+    check("slot().classList.contains('dn') && !api.readScene().up.length && api.readScene().speakers.join()==='lysandre'")
+    # Le retrait des non-orateurs ne doit jamais faire descendre les onglets.
+    ev("""async()=>{
+        await api.updateScene(s=>{
+            Object.assign(s.style.look,{count:2,sink:24,mirror:true});
+            s.up=['lysandre','dorian'];
+        });
+        window.tabs=()=>Array.from(stage.querySelectorAll('.pm-slot:not(.out):not(.leave) .pm-nm'),
+            el=>el.getBoundingClientRect().bottom);
+    }""")
+    check("tabs().length===2 && Math.abs(tabs()[0]-tabs()[1])<1 && tabs()[0]<=innerHeight")
+    check("!stage.classList.contains('mirror') && look().mirror")
+    check("JSON.stringify(values.data)===legacyData && JSON.stringify(values.scene.pan)===JSON.stringify(legacyScene.pan)")
+    check("values.scene.style.look.layout==='slots' && look().extension===23 && look().slotW===220 && !look().foldOpen")
+    ev("""async ([scene,scale])=>{
+        manager.element.style.removeProperty('visibility');
+        await game.settings.set(api.MOD,'playerScale',scale);
+        await game.settings.set(api.MOD,'scene',scene);
+    }""",original)
+    assert ev('[values.scene,values.playerScale]')==original
+    print(f'OK {n} contrôles des portraits en bas, réglages restaurés')
+
 if __name__ == '__main__':
     with sync_playwright() as pl:
         browser = pl.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'))
@@ -480,6 +628,7 @@ if __name__ == '__main__':
             errors = []
             page = start(browser, width, height, errors)
             checks(page)
+            bottom_checks(page)
             assert not errors, errors
             page.close()
         browser.close()

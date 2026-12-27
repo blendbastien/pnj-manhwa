@@ -1,4 +1,4 @@
-# Guide du MJ · Portrait – Manhwa 4.8
+# Guide du MJ · Portrait – Manhwa 4.9
 
 ## Choisir les personnages
 
@@ -41,6 +41,16 @@ Pour une exception, ouvre **… → Affichage du groupe**. Pour revenir au compo
 Les deux préférences individuelles, taille sur ce poste et volume de « Montrer l’image », restent accessibles dans les réglages Foundry de chaque utilisateur.
 
 Un clic droit sur le personnage donne accès à son nom, son image, sa silhouette, sa fiche et son recadrage. Dans **Personnaliser le portrait**, les curseurs de placement prévisualisent les changements sur ton écran pour les personnages en bas. **Enregistrer** les applique au monde. Fermer sans enregistrer annule l’aperçu.
+
+### Régler les portraits en bas
+
+**Disposition → Hauteur** ajuste la taille verticale en pourcentage de l’écran. Le bas du personnage reste ancré. La hauteur disponible tient compte de la marge, du reflet et des noms dépliables. Un réglage propre au groupe peut prendre le dessus sur la hauteur générale.
+
+Le rangement utilise des emplacements de largeur fixe, y compris dans les mondes autrefois réglés sur « Serrés ». Garde le nombre de cases à zéro pour calculer automatiquement le nombre de places. Les personnages qui manquent de place apparaissent dans la colonne de droite. Si une image dépasse la largeur de sa case, ses côtés sont recadrés pour préserver ses proportions. Augmente **Largeur des cases** pour en voir davantage.
+
+**Disposition** regroupe aussi le type d’image, la largeur en mode Rempli et le décalage vertical. **Mode Dépli** conserve une ligne de noms. Clique sur un nom pour ouvrir ou refermer son portrait.
+
+Dans **Cadre** et **Prise de parole**, clique sur un des 16 échantillons pour choisir la couleur. Un clic droit déplie huit nuances sans changer la couleur active. Le bouton **Nuances** fonctionne aussi au clavier et sur écran tactile. Pour une couleur personnalisée, clique sur l’échantillon à côté du code hexadécimal.
 
 ## Vérifier la vue des joueurs
 
