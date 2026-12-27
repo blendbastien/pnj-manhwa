@@ -1,0 +1,63 @@
+name: Publication Portrait 4.9.1
+on:
+  push:
+    branches: ['codex/publication-4.9.1']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'blendbastien/pnj-manhwa' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: '6ab3784a2e8aa2eea3c75c276de92aa2195ec8ce'
+          persist-credentials: false
+      - name: Vérifier les sources et le paquet Foundry 13
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "6ab3784a2e8aa2eea3c75c276de92aa2195ec8ce"
+          test "$(git rev-parse HEAD^{tree})" = "ad11d56322d45b30d64d2e619e6bb87ad00e0af5"
+          echo 'ad0768ff21975447d524ee61f3b9a6d31552f72a293c6d074c04fd25637ba23b  module.json' | sha256sum --check
+          jq -e '.id=="pnj-manhwa" and .version=="4.9.1" and .compatibility.verified=="13"' module.json
+          for script in scripts/*.js; do node --input-type=module --check < "$script"; done
+          git archive --format=zip --prefix=pnj-manhwa/ -o pnj-manhwa.zip HEAD module.json scripts styles README.md DOCUMENTATION.md
+          unzip -tq pnj-manhwa.zip
+          unzip -p pnj-manhwa.zip pnj-manhwa/module.json | cmp - module.json
+          sha256sum module.json pnj-manhwa.zip
+      - name: Publier le manifeste et le module
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/blendbastien/pnj-manhwa/git/ref/heads/main --jq .object.sha)" = "6ab3784a2e8aa2eea3c75c276de92aa2195ec8ce"
+          test "$(gh api repos/blendbastien/pnj-manhwa/releases/latest --jq .tag_name)" = "4.9.0"
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          **La hauteur choisie reste en place au lâcher du curseur.**
+
+          - Dans **Paramètres → En bas → Disposition**, le curseur suit la hauteur utilisée à l’écran, même si le premier groupe diffusé a une hauteur personnalisée.
+          - Quand le nom du groupe apparaît sous le curseur, la modification s’applique à ce groupe. **Utiliser la hauteur générale** retire uniquement son réglage de hauteur.
+          - Si le groupe change en plein glissement, le réglage du nouveau groupe est préservé.
+
+          Compatible Foundry VTT 13. Aucun réimport nécessaire.
+          NOTES
+          gh release create 4.9.1 module.json pnj-manhwa.zip --target 6ab3784a2e8aa2eea3c75c276de92aa2195ec8ce --title "Portrait 4.9.1 — Hauteur des portraits au lâcher du curseur" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view 4.9.1 --json tagName,isDraft,isPrerelease,assets,url
+      - name: Vérifier les téléchargements publics pour Forge
+        run: |
+          set -euo pipefail
+          verify() {
+            local url="$1" file="$2"
+            for attempt in 1 2 3 4 5 6; do
+              if curl --proto '=https' -fsSL --max-time 25 -o "$RUNNER_TEMP/$file" "$url" && cmp -s "$file" "$RUNNER_TEMP/$file"; then
+                echo "Fichier vérifié $file"
+                return 0
+              fi
+              sleep 5
+            done
+            echo "Impossible de vérifier $file" >&2
+            return 1
+          }
+          verify "$(jq -r .download module.json)" pnj-manhwa.zip
+          verify "$(jq -r .manifest module.json)" module.json
