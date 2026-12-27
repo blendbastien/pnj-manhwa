@@ -1,0 +1,65 @@
+name: Publication Portrait 4.8.0
+on:
+  push:
+    branches: ['codex/publication-4.8.0']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'blendbastien/pnj-manhwa' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: '2dea7705ed629f395fb2766a49f712f460622b93'
+          persist-credentials: false
+      - name: Vérifier les sources et le paquet Foundry 13
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "2dea7705ed629f395fb2766a49f712f460622b93"
+          test "$(git rev-parse HEAD^{tree})" = "18acadd24a31155e492045919d6dc60c909fe0ee"
+          echo '082ba122068f5c3fc42e85f940d4d1e94feb899d58bd0f7eb8167e20b5dc6850  module.json' | sha256sum --check
+          jq -e '.id=="pnj-manhwa" and .version=="4.8.0" and .compatibility.verified=="13"' module.json
+          for script in scripts/*.js; do node --input-type=module --check < "$script"; done
+          git archive --format=zip --prefix=pnj-manhwa/ -o pnj-manhwa.zip HEAD module.json scripts styles README.md DOCUMENTATION.md
+          unzip -tq pnj-manhwa.zip
+          unzip -p pnj-manhwa.zip pnj-manhwa/module.json | cmp - module.json
+          sha256sum module.json pnj-manhwa.zip
+      - name: Publier le manifeste et le module
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/blendbastien/pnj-manhwa/git/ref/heads/main --jq .object.sha)" = "2dea7705ed629f395fb2766a49f712f460622b93"
+          test "$(gh api repos/blendbastien/pnj-manhwa/releases/latest --jq .tag_name)" = "4.7.0"
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          **Une seule régie pour les groupes, les coulisses et la scène.**
+
+          - Groupes et mondes sont intégrés dans la fenêtre MJ avec les imports, les sous-groupes et le glisser-déposer.
+          - Le mode général se choisit en haut de la scène. Les exceptions se règlent dans **… → Affichage du groupe**.
+          - **Paramètres** regroupe les réglages MJ dans Général, En bas et Devant. Le même clic droit permet de personnaliser un portrait en régie ou sur la scène.
+          - Un personnage partagé garde une seule carte dans la régie et dans un panneau fusionné. Les rentrées rapides, les changements de mode et la pause ne laissent plus d’affichages parasites.
+          - **Montrer l’image** se trouve dans la barre de la régie. Les raccourcis des fiches et des répertoires sont conservés.
+
+          Foundry VTT 13. Les groupes, les portraits, les réglages et les préférences des joueurs restent en place sans réimport.
+          NOTES
+          gh release create 4.8.0 module.json pnj-manhwa.zip --target 2dea7705ed629f395fb2766a49f712f460622b93 --title "Portrait 4.8.0 — Régie unifiée" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view 4.8.0 --json tagName,isDraft,isPrerelease,assets,url
+      - name: Vérifier les téléchargements publics pour Forge
+        run: |
+          set -euo pipefail
+          verify() {
+            local url="$1" file="$2"
+            for attempt in 1 2 3 4 5 6; do
+              if curl --proto '=https' -fsSL --max-time 25 -o "$RUNNER_TEMP/$file" "$url" && cmp -s "$file" "$RUNNER_TEMP/$file"; then
+                echo "Fichier vérifié $file"
+                return 0
+              fi
+              sleep 5
+            done
+            echo "Impossible de vérifier $file" >&2
+            return 1
+          }
+          verify "$(jq -r .download module.json)" pnj-manhwa.zip
+          verify "$(jq -r .manifest module.json)" module.json
