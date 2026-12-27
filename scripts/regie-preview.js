@@ -1,6 +1,6 @@
 /* Aperçu de contenu dans la régie du MJ. Les moteurs fournissent les vues,
    sans modifier la scène ni lire la disposition personnelle des joueurs. */
-import { esc, gmGroupsApi, lookOf, rootOf, UNKNOWN } from "./main.js";
+import { esc, lookOf, rootOf, visibleFor, UNKNOWN } from "./main.js";
 import { Stage } from "./stage.js";
 import { Panels } from "./panels.js";
 
@@ -16,17 +16,14 @@ export function picture(src, crop) {
 function audienceScene(data, scene, viewer) {
   // Le poste est celui du MJ. Filtrer avant le choix des pages, des styles
   // et du premier groupe qui présente chaque acteur en bas de l'écran.
-  const access = new Set();
-  if (viewer) {
-    try {
-      const groups = gmGroupsApi()?.ofUser?.(viewer);
-      if (Array.isArray(groups)) for (const group of groups) if (group?.id) access.add(group.id);
-    } catch (e) { access.clear(); }
-  }
+  const access = new Map();
   const groups = scene.groups.filter(sg => {
     if (!sg.shown?.length) return false;
     const root = rootOf(data, sg.id);
-    return root && !root.parent && (!root.gmg || access.has(root.gmg));
+    if (!root) return false;
+    // null représente le public. undefined sélectionnerait le MJ local.
+    if (!access.has(root.id)) access.set(root.id, visibleFor(data, root, viewer ?? null));
+    return access.get(root.id);
   });
   return { ...scene, groups };
 }
@@ -48,22 +45,18 @@ function groupHTML(label, cards) {
 
 function frontHTML(scene, data) {
   const style = scene.pan.style;
-  const groups = Panels.build(scene, data, {});
-  const free = groups.filter(g => !g.zone || g.zone === style.position);
-  const merged = Panels.isMerged(scene, free);
+  const groups = Panels.display(scene, data);
   const draw = (views, collapsed, label) => {
     const names = !collapsed && style.names !== "hidden";
     return groupHTML(style.groups ? label : "", views.map(v => card(v, names, true)).join(""));
   };
-  const panel = g => draw(g.views, g.collapsed, g.page.depth && g.pages.length > 1 && !g.collapsed ? `${g.name} › ${g.page.name}` : g.name);
-  if (!merged) return groups.map(panel).join("");
-
-  // Les panneaux placés dans une autre zone ne participent pas à la fusion.
-  const { collapsed } = Panels.effective("__all", scene, {});
-  const combined = style.separators && !collapsed
-    ? free.map(g => draw(g.views, false, g.page.path.join(" › "))).join("")
-    : draw(free.flatMap(g => g.views), collapsed, style.title || "Scène");
-  return combined + groups.filter(g => g.zone && g.zone !== style.position).map(panel).join("");
+  return groups.map(g => {
+    if (g.sections && style.separators && !g.collapsed) {
+      return g.sections.map(sec => draw(sec.views, false, sec.page.path.join(" › "))).join("");
+    }
+    const sub = g.page?.depth && g.pages.length > 1 && !g.collapsed;
+    return draw(g.views, g.collapsed, sub ? `${g.name} › ${g.page.name}` : g.name);
+  }).join("");
 }
 
 function bottomHTML(scene, data) {

@@ -1,4 +1,4 @@
-/* Portrait - Manhwa 4.6 (id pnj-manhwa) — personnages à l'écran façon visual novel + « Montrer l'image » (ancien module Exposition)
+/* Portrait - Manhwa (id pnj-manhwa) — personnages à l'écran façon visual novel + « Montrer l'image » (ancien module Exposition)
    Données (réglage monde « data ») : groupes, surcharges par PNJ (nom affiché, sprite, réglages), Groupe actuel (fav), monde de chaque groupe principal (g.world).
    (d.presets = anciennes mises en scène : plus d'écran depuis la 4.5, la donnée est laissée telle quelle.)
    Scène (réglage monde « scene ») : ce qui est à l'écran (groupes affichés, orateurs) et le style (scene.style.look).
@@ -8,7 +8,7 @@ import { Stage } from "./stage.js";
 import { Panels } from "./panels.js";
 import { Manager } from "./manager.js";
 import { StyleApp } from "./style.js";
-import "./montrer.js";
+import { IMAGE_SETTINGS } from "./montrer.js";
 
 export const MOD = "pnj-manhwa";
 export const UNKNOWN = "???";
@@ -32,7 +32,7 @@ export const LOOK_CHOICES = {
 /* 4.4 — PANNEAUX : l'affichage d'avant la 4.0 revient, à côté des personnages en bas de l'écran.
    scene.pan = { style (réglages communs), merged (panneau unique), panels (disposition du MJ par groupe principal) }.
    Chaque groupe choisit où il s'affiche (g.show : "" = comme son groupe principal, puis comme le mode général, "vn", "panels", "both"). */
-export const DISPLAYS = { vn: "En bas (mode VN)", panels: "Devant", both: "Les deux" };
+export const DISPLAYS = { vn: "En bas", panels: "Devant", both: "Les deux" };
 export const DISPLAY_ICONS = { vn: "fa-person", panels: "fa-table-cells-large", both: "fa-clone" };
 export const PAN_CHOICES = {
   display: DISPLAYS,
@@ -66,7 +66,7 @@ const rawOf = k => PEND[k] ? foundry.utils.deepClone(PEND[k]) : (game.settings.g
 export const readData = () => READ.data ||= getData();
 export const readScene = () => READ.scene ||= getScene();
 /** quelque chose a changé : on redessine une fois, et seulement si le contenu est vraiment différent */
-function changed(k) { READ[k] = null; const sig = JSON.stringify(k === "data" ? readData() : readScene()); if (SIG[k] === sig) return; SIG[k] = sig; Stage.refresh(); Panels.refresh(); Manager.instance?.changed(k); if (k === "scene") StyleApp.instance?.sync(); }
+function changed(k) { READ[k] = null; const sig = JSON.stringify(k === "data" ? readData() : readScene()); if (SIG[k] === sig) return; SIG[k] = sig; Stage.refresh(); Panels.refresh(); Manager.instance?.changed(k); StyleApp.instance?.sync(k); }
 function write(k, v) { PEND[k] = foundry.utils.deepClone(v); changed(k); DIRTY[k] = true;
   return FLUSH[k] ||= (async () => { try { while (DIRTY[k]) { DIRTY[k] = false; await game.settings.set(MOD, k, foundry.utils.deepClone(PEND[k])); } }
     catch (e) { console.error(MOD, e); ui.notifications.error("Portrait : le dernier changement n'a pas pu être enregistré, il est annulé."); }
@@ -75,7 +75,8 @@ export function getData() { const d = foundry.utils.mergeObject(foundry.utils.de
   if ((d.v || 0) < 4) { d.cats = d.cats.filter(c => !OLD_CATS.includes(c.id)); for (const n of Object.values(d.npcs || {})) if (OLD_CATS.includes(n.cat)) n.cat = ""; d.v = 4; }   /* 3.1 : catégories par défaut retirées */
   for (const c of d.cats) { c.font ??= ""; c.icon ||= "fa-tag"; c.color ||= "#5ef0ff"; }
   for (const g of d.groups) { g.color ??= ""; g.zone ??= ""; g.parent ??= ""; g.gmg ??= ""; g.font ??= ""; g.members ||= []; g.look ||= {}; g.show ??= ""; g.world ??= ""; }
-  for (const g of d.groups) if (g.parent && (!d.groups.some(x => x.id === g.parent) || g.parent === g.id)) g.parent = "";   /* parent supprimé : redevient principal */
+  const groupIds = new Set(d.groups.map(g => g.id));
+  for (const g of d.groups) if (g.parent && (!groupIds.has(g.parent) || g.parent === g.id)) g.parent = "";   /* parent supprimé : redevient principal */
   return d; }
 /* ── sous-groupes : arbre sans limite (un groupe peut être rattaché à un groupe principal, lui-même rattaché…) ── */
 export const childrenOf = (d, id) => d.groups.filter(g => g.parent === id);
@@ -85,7 +86,16 @@ export const pathOf = (d, id) => { const out = []; let g = d.groups.find(x => x.
 /* ── Groupes MJ (Fiche Manhwa) : un groupe principal peut être réservé à un Groupe MJ ; ses sous-groupes suivent ── */
 export const gmGroupsApi = () => globalThis.MANHWA?.gmGroups || null;
 export const gmGroupList = () => { try { return gmGroupsApi()?.list() || []; } catch (e) { return []; } };
-export function visibleFor(d, g, user = game.user) { if (user.isGM) return true; const r = rootOf(d, g.id) || g; if (!r.gmg) return true; try { return (gmGroupsApi()?.ofUser(user) || []).some(x => x.id === r.gmg); } catch (e) { return true; } }
+export function visibleFor(d, g, user = game.user) {
+  if (user?.isGM) return true;
+  const r = g.parent ? rootOf(d, g.id) : g;
+  if (!r || r.parent) return false;
+  if (!r.gmg) return true;
+  if (!user) return false;
+  // Une indisponibilité de Fiche ne rend jamais un groupe privé public.
+  try { return !!gmGroupsApi()?.ofUser?.(user)?.some(x => x.id === r.gmg); }
+  catch { return false; }
+}
 export async function setData(d) { if (!game.user.isGM) return; await write("data", d); }
 export function getScene() {
   const s = foundry.utils.mergeObject(foundry.utils.deepClone(DEFAULT_SCENE), rawOf("scene"), { inplace: false });
@@ -103,9 +113,15 @@ export function getScene() {
 /** où s'affiche un groupe : son propre choix, sinon celui du groupe auquel il est rattaché (en remontant), sinon le mode général */
 export function showOf(data, scene, gid) { let g = data.groups.find(x => x.id === gid); const seen = new Set(); while (g && !(g.show in DISPLAYS) && g.parent && !seen.has(g.id)) { seen.add(g.id); g = data.groups.find(x => x.id === g.parent); } const v = g?.show; return v && v in DISPLAYS ? v : (scene.pan?.style?.display in DISPLAYS ? scene.pan.style.display : "vn"); }
 /** style effectif : global, puis réglages du premier groupe affiché (s'il en a) */
-export function lookOf(scene = readScene(), data = readData()) {
-  const L = { ...scene.style.look }; const first = scene.groups.find(g => g.shown.length && showOf(data, scene, g.id) !== "panels"); const g = first ? data.groups.find(x => x.id === (rootOf(data, first.id)?.id || first.id)) : null;
-  for (const [k, v] of Object.entries(g?.look || {})) if (v !== "" && v !== null && v !== undefined) L[k] = v;
+export function lookOf(scene = readScene(), data = readData(), user = game.user) {
+  const L = { ...scene.style.look };
+  for (const entry of scene.groups) {
+    if (!entry.shown.length || showOf(data, scene, entry.id) === "panels") continue;
+    const g = rootOf(data, entry.id);
+    if (!g || !visibleFor(data, g, user)) continue;
+    for (const [k, v] of Object.entries(g.look || {})) if (v !== "" && v !== null && v !== undefined) L[k] = v;
+    break;
+  }
   return L;
 }
 /* fn modifie la copie qu'on lui donne ; elle répond false pour ne rien changer. fn doit être immédiate (pas de await dedans). */
@@ -134,18 +150,36 @@ export function npcView(actorId, data = readData(), scene = readScene()) {
 export function ensureNpc(data, actorId) { data.npcs[actorId] ||= { alias: "", img: "", vnImg: "", tags: [], revealed: false, hidePortrait: false, cat: "", crop: { ...DEFAULT_CROP }, look: {} }; data.npcs[actorId].look ||= {}; return data.npcs[actorId]; }
 
 /* ───────── réglages ───────── */
+// Une seule définition pour les réglages de la régie et leur stockage Foundry.
+// Les clés, les portées et les valeurs existantes restent inchangées.
+const visibility = {
+  scope: "world", type: String, default: "auto",
+  choices: { auto: "Masquer quand un portrait est visible", always: "Toujours masquer", show: "Toujours afficher" },
+  onChange: () => Stage.refresh()
+};
+export const GM_SETTINGS = {
+  ...IMAGE_SETTINGS,
+  sound: { name: "Son à la prise de parole", scope: "world", type: String, default: "", filePicker: "audio" },
+  soundVolume: { name: "Volume", scope: "world", type: Number, range: { min: 0, max: 1, step: 0.05 }, default: 0.25 },
+  gmClickSpeaker: { name: "Changer d’orateur en cliquant sur un portrait (mon compte MJ)", scope: "user", type: Boolean, default: true },
+  personalLayout: { name: "Autoriser les joueurs à déplacer, replier et redimensionner leurs panneaux", scope: "world", type: Boolean, default: true, onChange: () => Panels.refresh() },
+  hideHotbar: { ...visibility, name: "Barre de macros" },
+  hidePlayers: { ...visibility, name: "Liste des joueurs" }
+};
+
 Hooks.once("init", () => {
   game.settings.register(MOD, "data", { scope: "world", config: false, type: Object, default: DEFAULT_DATA });
   game.settings.register(MOD, "scene", { scope: "world", config: false, type: Object, default: DEFAULT_SCENE });
-  game.settings.register(MOD, "sound", { name: "Son à la prise de parole", hint: "Chemin d'un fichier audio, joué doucement chez tout le monde quand un orateur change. Vide = aucun son.", scope: "world", config: true, type: String, default: "", filePicker: "audio" });
-  game.settings.register(MOD, "soundVolume", { name: "Volume du son", scope: "world", config: true, type: Number, range: { min: 0, max: 1, step: 0.05 }, default: 0.25 });
+  for (const [key, config] of Object.entries(GM_SETTINGS)) {
+    game.settings.register(MOD, key, {
+      ...config, config: false,
+      onChange: value => { config.onChange?.(value); StyleApp.instance?.sync("general"); }
+    });
+  }
+  game.settings.registerMenu?.(MOD, "portrait", {
+    name: "Portrait", label: "Paramètres de la régie", icon: "fa-solid fa-sliders", type: StyleApp, restricted: true
+  });
   game.settings.register(MOD, "playerScale", { name: "Taille des personnages (ce poste)", hint: "Multiplie la taille choisie par le MJ sur cet écran uniquement.", scope: "client", config: true, type: Number, range: { min: 0.5, max: 1.5, step: 0.05 }, default: 1, onChange: () => { Stage.refresh(); Panels.refresh(); } });
-  game.settings.register(MOD, "personalLayout", { name: "Panneaux : les joueurs peuvent arranger leur écran", hint: "Chaque joueur peut déplacer, replier et redimensionner les panneaux chez lui (rangé dans son compte). Sinon il voit la disposition du MJ.", scope: "world", config: true, type: Boolean, default: true, onChange: () => Panels.refresh() });
-  game.settings.register(MOD, "gmClickSpeaker", { name: "MJ : un clic sur un personnage de la scène change l'orateur", scope: "user", config: true, type: Boolean, default: true });
-  game.settings.register(MOD, "hideHotbar", { name: "Barre de macros de Foundry", hint: "Portrait la fait disparaître pour laisser la place aux personnages et à leurs noms.", scope: "world", config: true, type: String, default: "auto",
-    choices: { auto: "Cachée quand des personnages sont à l'écran", always: "Toujours cachée", show: "Toujours visible" }, onChange: () => { Stage.refresh(); } });
-  game.settings.register(MOD, "hidePlayers", { name: "Liste des joueurs de Foundry", hint: "En bas à gauche. Portrait la fait disparaître pour qu'elle ne passe pas sur les personnages placés à gauche.", scope: "world", config: true, type: String, default: "auto",
-    choices: { auto: "Cachée quand des personnages sont à l'écran", always: "Toujours cachée", show: "Toujours visible" }, onChange: () => { Stage.refresh(); } });
   game.settings.register(MOD, "byWorld", { scope: "user", config: false, type: Boolean, default: false });
   game.settings.register(MOD, "worldShut", { scope: "user", config: false, type: Array, default: [] });
 });
@@ -165,7 +199,7 @@ Hooks.on("deleteActor", () => { Stage.refresh(); Panels.refresh(); Manager.insta
 
 Hooks.on("getSceneControlButtons", (controls) => {
   if (!game.user?.isGM) return;
-  const tool = { name: "pnjManhwa", title: "Portrait - Manhwa — personnages à l'écran", icon: "fa-solid fa-people-group", button: true, visible: true, order: 99, onChange: () => Manager.open(), onClick: () => Manager.open() };
-  if (Array.isArray(controls)) { const t = controls.find(c => c.name === "token"); t?.tools?.push(tool); }
+  const tool = { name: "pnjManhwa", title: "Portrait - Manhwa · Régie MJ", icon: "fa-solid fa-people-group", button: true, visible: true, order: 99, onChange: () => Manager.open() };
+  if (Array.isArray(controls)) { const t = controls.find(c => c.name === "token"); if (t?.tools && !t.tools.some(b => b.name === tool.name)) t.tools.push({ ...tool, onClick: tool.onChange }); }
   else { const t = controls.tokens || controls.token; if (t?.tools) t.tools.pnjManhwa = tool; }
 });

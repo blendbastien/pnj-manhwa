@@ -1,4 +1,4 @@
-const callbacks = new Map(), registrations = new Map(), values = {}, writes = [], instances = new Map();
+const callbacks = new Map(), registrations = new Map(), menus = new Map(), values = {}, writes = [], instances = new Map();
 const addHook = (key, cb) => {const a = callbacks.get(key) || []; a.push(cb);callbacks.set(key, a)};
 globalThis.Hooks = { on: addHook, once: addHook, callAll(key, ...args) {return (callbacks.get(key)||[]).map(cb=>cb(...args));} };
 const deepClone = x => structuredClone(x);
@@ -47,7 +47,19 @@ class ApplicationV2 {
 }
 class DialogV2 {
   static async confirm(o){globalThis.lastDialog=o;return true}
-  static async prompt(o){globalThis.lastDialog=o;return null}
+  static async prompt(o){
+    globalThis.lastDialog=o;
+    if(!globalThis.promptFields)return null;
+    const form=document.createElement('form');
+    form.innerHTML=o.content;
+    const fields=globalThis.promptFields;
+    delete globalThis.promptFields;
+    o.render?.(null,{element:form});
+    if (typeof fields==='function') {
+      if (fields(form)===false) return null;
+    } else for (const [k,v] of Object.entries(fields)) form.elements.namedItem(k).value=v;
+    return o.ok.callback(null,{form});
+  }
   static async wait(o){globalThis.lastDialog=o;return 'cancel'}
 }
 globalThis.foundry={applications:{api:{ApplicationV2,DialogV2},instances,ux:{TextEditor:{implementation:{enrichHTML:s=>s}}}},utils:{deepClone,mergeObject,escapeHTML,debounce,randomID},audio:{AudioHelper:{play(){}}}};
@@ -68,21 +80,22 @@ const groups=[
   group('asterolia','Astérolia',['kael','yuna'],'#b79ad9'),
   group('nova','Nova Astra',['dorian','silas'],'#d198ff','','Novastella')
 ];
-globalThis.game={user:gm,users,actors,documentTypes:{Actor:['npc']},folders:coll([]),items:coll([]),journal:coll([]),world:{title:'Éos'},modules:new Map([['pnj-manhwa',{active:true}]]),
+const folders=coll([{id:'guests',uuid:'Folder.guests',type:'Actor',documentName:'Folder',contents:[actors.get('silas'),actors.get('iris')]}]);
+globalThis.game={user:gm,users,actors,documentTypes:{Actor:['npc']},folders,items:coll([]),journal:coll([]),world:{title:'Éos'},modules:new Map([['pnj-manhwa',{active:true}]]),
   keybindings:{register(){}},socket:{on(){},emit(){}},ready:false,
-  settings:{register(ns,k,o){registrations.set(k,o);values[k]=deepClone(o.default)},get(ns,k){return values[k]},
+  settings:{registerMenu(ns,k,o){menus.set(k,o)},register(ns,k,o){registrations.set(k,o);values[k]=deepClone(o.default)},get(ns,k){return values[k]},
     async set(ns,k,v){writes.push([k,deepClone(v)]);await Promise.resolve(); values[k]=deepClone(v);registrations.get(k)?.onChange?.(values[k]);Hooks.callAll('updateSetting',{key:ns+'.'+k});return v;}}
 };
-globalThis.fromUuid=async uuid=>actors.find(x=>x.uuid===uuid);
+globalThis.fromUuid=async uuid=>actors.find(x=>x.uuid===uuid)??folders.find(x=>x.uuid===uuid);
 globalThis.ui={notifications:{warn:console.warn,info:console.info,error:console.error}};
 const api=await import('/scripts/main.js');
 const {Manager}=await import('/scripts/manager.js');
 await Promise.all(Hooks.callAll('init'));
-Object.assign(values,{xMig:true,xSecs7:true,byWorld:true,worldShut:['Novastella']});
+Object.assign(values,{xMig:true,xSecs7:true,byWorld:true,worldShut:['Novastella'],soundVolume:.35,playerScale:.95});
 Object.assign(values.data,{groups,npcs,fav:'castleblack'});
 Object.assign(values.scene,{active:true,groups:[{id:'castleblack',shown:ids.slice(0,3)}],speakers:['lysandre']});
 game.ready=true;
 await Promise.all(Hooks.callAll('ready'));
 const open=game.modules.get('pnj-manhwa').api.open;
 open();
-Object.assign(globalThis,{api,Manager,manager:Manager.instance,values,writes,player,gm,other,actors,ids,shown:()=>[...new Set(api.getScene().groups.flatMap(g=>g.shown))]});
+Object.assign(globalThis,{api,Manager,manager:Manager.instance,menus,registrations,values,writes,player,gm,other,actors,ids,shown:()=>[...new Set(api.getScene().groups.flatMap(g=>g.shown))]});

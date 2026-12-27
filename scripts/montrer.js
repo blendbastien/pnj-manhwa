@@ -56,16 +56,21 @@ const dimOf = o => (o?.dim !== null && o?.dim !== undefined && o?.dim !== "" && 
 const blurOf = o => typeof o?.blur === "boolean" ? o.blur : G("blur") !== false;
 const sizeOf = o => Math.max(40, Math.min(130, Number(o?.size) || 100));
 
+// Les préférences du MJ sont enregistrées avec celles de la régie.
+// Les préréglages et les envois ponctuels peuvent toujours les remplacer.
+export const IMAGE_SETTINGS = {
+  xSfxDir: { name: "Dossier des sons de base", scope: "world", type: String, default: "RE:WRITE/Musique/SFX/Exposition", onChange: () => MontrerApp.refresh() },
+  xDim: { name: "Assombrissement par défaut (%)", scope: "world", type: Number, range: { min: 0, max: 95, step: 5 }, default: 70 },
+  xBlur: { name: "Flouter la scène derrière l’image", scope: "world", type: Boolean, default: true },
+  xSelf: { name: "Voir les images que je montre (mon compte MJ)", scope: "user", type: Boolean, default: true }
+};
+
 Hooks.once("init", () => {
   const R = (k, o) => game.settings.register(ID, xk(k), o);
   const W = (k, d, type = Object) => R(k, { scope: "world", config: false, type, default: d, onChange: () => MontrerApp.refresh() });
-  R("sfxDir", { name: "Montrer l'image : dossier des sons de base", hint: "Dossier de la bibliothèque où sont rangés les sons de base (page.ogg, parchemin.ogg, apparition.ogg, revelation.ogg, cloche.ogg, souffle.ogg).", scope: "world", config: true, type: String, default: "RE:WRITE/Musique/SFX/Exposition", onChange: () => MontrerApp.refresh() });
   R("libBase", { scope: "world", config: false, type: String, default: "" });
   W("presets", []); W("history", []); W("sounds", []); W("sndNames", {}); W("last", {}); R("mig", { scope: "world", config: false, type: Boolean, default: false }); R("secs7", { scope: "world", config: false, type: Boolean, default: false });
   R("quick", { scope: "world", config: false, type: String, default: "p-revel" });
-  R("dim", { name: "Montrer l'image : fond assombri", hint: "Assombrissement de la scène derrière l'image (0 = aucun).", scope: "world", config: true, type: Number, range: { min: 0, max: 95, step: 5 }, default: 70 });
-  R("blur", { name: "Montrer l'image : flou derrière", scope: "world", config: true, type: Boolean, default: true });
-  R("self", { name: "MJ : voir de mon côté ce que je montre", hint: "Décochable à chaque fois dans la fenêtre.", scope: "user", config: true, type: Boolean, default: true });
   R("vol", { name: "Montrer l'image : volume (pour moi)", hint: "Multiplie le volume choisi par le MJ, pour toi seulement.", scope: "user", config: true, type: Number, range: { min: 0, max: 100, step: 5 }, default: 100 });
   game.keybindings.register(ID, "montrer", { name: "Ouvrir la fenêtre Montrer l'image (MJ)", editable: [], restricted: true, onDown: () => { MontrerApp.open(); return true; } });
 });
@@ -217,12 +222,6 @@ Hooks.on("getHeaderControlsDocumentSheetV2", (app, controls) => {
   app.options.actions ??= {}; app.options.actions.pmMontrer ??= () => MontrerApp.open(app.document);
   controls.push({ action: "pmMontrer", icon: "fa-solid fa-image", label: "Montrer l'image aux joueurs", visible: true, onClick: () => MontrerApp.open(app.document) });
 });
-/* bouton dans la barre de gauche (Jetons) */
-Hooks.on("getSceneControlButtons", controls => {
-  try { if (!game.user.isGM) return; const t = controls.tokens ?? controls.token; if (!t?.tools) return;
-    t.tools.exmExpose = { name: "exmExpose", title: "Montrer l'image", icon: "fa-solid fa-image", order: 99, button: true, visible: true, onChange: () => MontrerApp.open() }; } catch (e) { console.debug(ID, e); }
-});
-
 /* ── fenêtre Montrer l'image (MJ) ── */
 export class MontrerApp extends ApplicationV2 {
   static DEFAULT_OPTIONS = { id: "pm-montrer", classes: ["exm-app"], window: { title: "Montrer l'image", icon: "fa-solid fa-image", resizable: true }, position: { width: 760, height: 720 } };

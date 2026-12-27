@@ -3,10 +3,9 @@
    Chaque personnage : son image (sprite détouré conseillé) dans un cadre facultatif (arrondi, carré, science-fiction, médiéval, verre, manhwa), son reflet au sol, son nom.
    Mode « noms seulement » : il ne reste qu'une rangée de noms, le MJ déplie / replie chaque personnage en cliquant sur son nom.
    MJ : glisser un personnage (ou son nom) pour changer sa place, le lever bien haut pour le retirer ; déposer un acteur sur la bande du bas pour l'ajouter ;
-   clic droit sur un personnage : ses réglages en direct ; roue crantée au bout de la rangée : Paramètres. */
+   clic droit sur un personnage : même menu que dans la régie ; roue crantée : Paramètres. */
 import { MOD, FONT_CSS, updateData, readData, readScene, updateScene, sceneGroup, prune, npcView, ensureNpc, rootOf, visibleFor, lookOf, showOf, uid } from "./main.js";
-import { removeEverywhere } from "./manager.js";
-import { quickPanel } from "./quick.js";
+import { isPaused, portraitMenu, removeEverywhere, toggleSpeaker } from "./manager.js";
 import { StyleApp } from "./style.js";
 import { cropPortrait } from "./crop.js";
 import { meta, sized, OVER } from "./sharp.js";
@@ -83,9 +82,15 @@ export class Stage {
     let tools = el.querySelector(":scope > .pm-tools");
     if (isGM && !tools) { tools = document.createElement("a"); tools.className = "pm-tools"; tools.innerHTML = `<i class="fa-solid fa-gear"></i>`; el.appendChild(tools); }
     const anySpk = views.some(x => x.v.speaker); const up = new Set(scene.up || []);
-    const have = new Map([...row.querySelectorAll(":scope > .pm-slot:not(.leave)")].map(n => [n.dataset.id, n]));
+    const have = new Map([...row.children].map(n => [n.dataset.id, n]));
     views.forEach(({ v: p, color, gl }, i) => {
       let n = have.get(p.id);
+      // Retour pendant le fondu de sortie : conserver l'image et annuler sa suppression.
+      if (n?.classList.contains("leave")) {
+        clearTimeout(n._leave);
+        n.classList.remove("leave");
+        n.inert = false;
+      }
       if (!n) { n = document.createElement("div"); n.className = "pm-slot enter"; n.dataset.id = p.id;
         n.innerHTML = `<div class="pm-fig"><span class="pm-pic"><img class="pm-spr" draggable="false" alt=""></span><span class="pm-pic pm-rpic"><img class="pm-ref" draggable="false" alt=""></span><i class="pm-frm"></i>${isGM ? `<a class="pm-crop"><i class="fa-solid fa-crop-simple"></i></a>` : ""}</div><div class="pm-nm"><i class="pm-chev fa-solid fa-chevron-up"></i><span></span></div>`;
         n.querySelector(".pm-spr").addEventListener("load", e => { const im = e.currentTarget; if (im.getAttribute("src") !== n._src) return; const w = im.naturalWidth, h = im.naturalHeight; if (!w || !h) return; n._nat = [w, h]; Stage.queueLayout(); }); setTimeout(() => n.classList.remove("enter"), 40); }
@@ -107,12 +112,22 @@ export class Stage {
       const fc = o.frColor || gl.frColor; if (fc) n.style.setProperty("--frc", fc); else n.style.removeProperty("--frc");
       if (row.children[i] !== n) row.insertBefore(n, row.children[i] || null);
     });
-    for (const n of have.values()) { n.classList.add("leave"); n.classList.remove("spk", "off", "talk"); setTimeout(() => { n.remove(); Stage.queueLayout(); }, num(L.dur, 450) + 80); }
+    // Changement de mode ou d'audience : un portrait toujours en scène
+    // ne doit pas rester visible en bas pendant l'apparition de son panneau.
+    const retained = have.size && scene.active ? new Set(scene.groups.flatMap(g => g.shown)) : null;
+    for (const [id, n] of have) {
+      if (retained?.has(id) || n.classList.contains("dn")) { clearTimeout(n._leave); n.remove(); continue; }
+      if (n.classList.contains("leave")) continue;
+      n.inert = true;
+      n.classList.add("leave");
+      n.classList.remove("spk", "off", "talk");
+      n._leave = setTimeout(() => { n.remove(); Stage.queueLayout(); }, num(L.dur, 450) + 80);
+    }
     el.classList.toggle("has", views.length > 0);
     Stage.hotbar(views.length > 0);
     if (!views.length && !isGM) { clearTimeout(Stage._off); Stage._off = setTimeout(() => { if (!el.querySelector(".pm-slot:not(.leave)")) el.classList.remove("on"); }, num(L.dur, 450) + 120); }
     Stage.layout(L);
-    const sig = scene.speakers.join(","); if (lastSpeakers !== null && sig !== lastSpeakers && scene.speakers.length) Stage.ding(); lastSpeakers = sig;
+    const sig = scene.speakers.join(","); if (scene.active && lastSpeakers !== null && sig !== lastSpeakers && scene.speakers.length) Stage.ding(); lastSpeakers = sig;
   }
   /** limite à droite (px depuis le bord droit) : rien sous le chat ni sous la barre latérale */
   static rightLimit() {
@@ -229,7 +244,7 @@ export class Stage {
   }
   /** ce qui, dans l'interface, recouvre ce point de l'écran (la barre entière, pas seulement le bouton touché) ; null si rien */
   static blockerAt(x, y) { const skip = new Set(["HTML", "BODY"]);
-    for (const e of document.elementsFromPoint(x, y)) { if (skip.has(e.tagName) || e.id === "board" || e.id === "interface" || e.closest("#pm-stage") || e.closest("#pm-quick, #pm-menu")) continue;
+    for (const e of document.elementsFromPoint(x, y)) { if (skip.has(e.tagName) || e.id === "board" || e.id === "interface" || e.closest("#pm-stage, #pm-menu")) continue;
       if (e.closest(".window-app") || e.closest(".application")?.querySelector(":scope > .window-header")) continue;   /* fenêtres : elles se déplacent, on ne bouge rien pour elles */
       let b = e; while (b.parentElement && !["interface", "ui-bottom", "ui-left", "ui-right", "ui-middle", "ui-top"].includes(b.parentElement.id) && b.parentElement !== document.body && b.parentElement.getBoundingClientRect().height <= 140) b = b.parentElement;
       return b.getBoundingClientRect(); } return null; }
@@ -265,18 +280,18 @@ export class Stage {
   /* ───────── MJ : clic, glisser, déposer, clic droit ───────── */
   static async onClick(ev) {
     if (!game.user.isGM) return;
-    if (ev.target.closest(".pm-tools")) { ev.preventDefault(); return StyleApp.open(); }
+    if (ev.target.closest(".pm-tools")) { ev.preventDefault(); return StyleApp.open("vn"); }
     if (Stage._noClick) return; const n = ev.target.closest(".pm-slot"); if (!n) return; const id = n.dataset.id; const L = Stage.look();
     if (ev.target.closest(".pm-crop")) { ev.preventDefault(); return cropPortrait(id); }
     if (L.fold && (ev.target.closest(".pm-nm") || n.classList.contains("dn"))) return Stage.toggleUp(id);
     if (!game.settings.get(MOD, "gmClickSpeaker")) return;
-    return updateScene(s => { s.speakers = s.speakers.includes(id) ? s.speakers.filter(x => x !== id) : [...s.speakers, id]; });
+    return toggleSpeaker(id);
   }
   static toggleUp(id, on = null) { return updateScene(s => { const has = s.up.includes(id); const want = on === null ? !has : !!on; if (want === has) return false; s.up = want ? [...s.up, id] : s.up.filter(x => x !== id); }); }
   static onMenu(ev) {
     if (!game.user.isGM) return;
-    if (ev.target.closest(".pm-tools")) { ev.preventDefault(); return StyleApp.open(); }
-    const n = ev.target.closest(".pm-slot, .pm-sq"); if (!n) return; ev.preventDefault(); quickPanel(ev, n.dataset.id);
+    if (ev.target.closest(".pm-tools")) { ev.preventDefault(); return StyleApp.open("vn"); }
+    const n = ev.target.closest(".pm-slot, .pm-sq"); if (!n) return; return portraitMenu(ev, n.dataset.id);
   }
   /** ordre actuel à l'écran (ce que voit le MJ) */
   static order() { return [...document.querySelectorAll("#pm-stage .pm-row > .pm-slot:not(.leave)")].map(n => n.dataset.id); }
@@ -350,8 +365,9 @@ export class Stage {
       if (!target) { target = { id: uid(), name: "Sur scène", color: "", parent: "", gmg: "", zone: "", font: "", members: [], look: {} }; d.groups.push(target); made = target.name; }
       for (const id of ids) { ensureNpc(d, id); const g = (target.members.includes(id) && target) || d.groups.find(x => x.members.includes(id)); if (g) { where[id] = g.id; continue; } target.members.push(id); where[id] = target.id; } });
     if (made) ui.notifications.info(`Portrait : groupe « ${made} » créé pour les personnages déposés.`);
-    const cur = Stage.order();
+    const paused = isPaused();
+    const cur = paused ? [...new Set([...readScene().order, ...readScene().groups.flatMap(g => g.shown)])] : Stage.order();
     await updateScene(s => { for (const id of ids) { const sg = sceneGroup(s, where[id], true); if (!sg.shown.includes(id)) sg.shown.push(id); }
-      const base = cur.filter(id => !ids.includes(id)); const pos = at === null ? base.length : Math.max(0, Math.min(base.length, at)); base.splice(pos, 0, ...ids); s.order = base; s.active = true; prune(s); });
+      const base = cur.filter(id => !ids.includes(id)); const pos = paused || at === null ? base.length : Math.max(0, Math.min(base.length, at)); base.splice(pos, 0, ...ids); s.order = base; if (!paused) s.active = true; prune(s); });
   }
 }

@@ -1,12 +1,12 @@
-/* Portrait - Manhwa 4.4 — les PANNEAUX : l'affichage d'avant la 4.0, à côté (ou à la place) des personnages en bas de l'écran.
+/* Portrait - Manhwa — les panneaux du mode « Devant ».
    #pm-panels = calque plein écran ; .pm-dock = pile de panneaux à une position (haut, bas, gauche, droite, centre) ; .pm-panel.float = panneau détaché (position en % de l'écran).
    Un panneau = un groupe PRINCIPAL et ses sous-groupes (pages) : molette sur le panneau (ou clic puis flèches haut / bas) pour faire défiler les sous-groupes.
    Sous-groupes : « libre » (chaque joueur choisit sa page) ou « imposé » (la page du MJ s'affiche chez tous).
-   Quels groupes ? Ceux dont l'affichage est « Panneaux » ou « Les deux » (showOf : choix du groupe principal, sinon celui des Paramètres).
+   Quels groupes ? Ceux dont l'affichage est « Devant » ou « Les deux » (showOf : choix du groupe, de ses parents ou de la régie).
    MJ : disposition PARTAGÉE (scene.pan.panels / scene.pan.merged). Joueur : PERSONNELLE, rangée dans son compte (drapeau « panels » de l'utilisateur), jamais dans le navigateur.
-   Réglages communs : scene.pan.style (fenêtre Paramètres, onglet Panneaux). Clic droit sur le titre d'un panneau = son menu. */
+   Réglages communs : scene.pan.style (fenêtre Paramètres, onglet Devant). Clic droit sur le titre d'un panneau = son menu. */
 import { meta, sized, OVER } from "./sharp.js";
-import { MOD, FONT_CSS, PAN_DEFAULT, DISPLAYS, getData, getScene, updateScene, npcView, esc, prune, rootOf, descendants, pathOf, visibleFor, showOf } from "./main.js";
+import { MOD, FONT_CSS, PAN_DEFAULT, DISPLAYS, getData, getScene, readData, readScene, updateScene, npcView, esc, prune, rootOf, descendants, pathOf, visibleFor, showOf } from "./main.js";
 import { Stage } from "./stage.js";
 import { openMenu } from "./menu.js";
 import { portraitMenu, toggleSpeaker, displayMenu } from "./manager.js";
@@ -79,20 +79,46 @@ export class Panels {
     return out;
   }
 
+  /** Composition commune à l'écran et à la vue joueurs de la régie.
+      La première page visible qui présente un acteur le garde dans le panneau
+      fusionné. Les pages sources et les panneaux des autres zones restent intacts. */
+  static display(scene, data, local = {}) {
+    const groups = Panels.build(scene, data, local);
+    const style = scene.pan.style;
+    const free = groups.filter(g => !g.zone || g.zone === style.position);
+    if (!Panels.isMerged(scene, free)) return groups;
+    const seen = new Set(), sections = [], views = [];
+    for (const group of free) {
+      const unique = [];
+      for (const v of group.views) {
+        if (seen.has(v.id)) continue;
+        seen.add(v.id);
+        unique.push(v);
+        views.push(v);
+      }
+      // Même si tous ses portraits sont déjà visibles, garder l'accès à ses autres pages.
+      if (unique.length || group.pages.length > 1) sections.push({ ...group, views: unique });
+    }
+    return [
+      { id: ALL, name: style.title || "Scène", sections, views, pages: null, ...Panels.effective(ALL, scene, local) },
+      ...groups.filter(g => g.zone && g.zone !== style.position)
+    ];
+  }
+
   static refresh() {
     if (Panels._dragging) return;
     if (!game.ready && !game.user) return;
-    const scene = getScene(), data = getData(); const isGM = game.user.isGM; const st = { ...scene.pan.style, ...(Panels._preview || {}) }; scene.pan.style = st;
+    const saved = readScene(), data = readData(), isGM = game.user.isGM;
+    const st = Panels._preview ? { ...saved.pan.style, ...Panels._preview } : saved.pan.style;
+    const scene = Panels._preview ? { ...saved, pan: { ...saved.pan, style: st } } : saved;
     const local = Panels.myLocal(scene);
-    let groups = Panels.build(scene, data, local);
+    const groups = Panels.display(scene, data, local);
     if (!groups.length) { const old = document.getElementById("pm-panels"); if (old) { old.classList.remove("on"); old.innerHTML = ""; } return; }
     const el = Panels.el(); const POS = st.position;
-    const zoned = groups.filter(g => g.zone && g.zone !== POS), free = groups.filter(g => !g.zone || g.zone === POS);
-    const merged = Panels.isMerged(scene, free);
-    if (merged) groups = [{ id: ALL, name: st.title || "Scène", sections: free, views: free.flatMap(g => g.views), pages: null, ...Panels.effective(ALL, scene, local) }, ...zoned];
+    const merged = groups[0].id === ALL;
     let scale = 1; try { scale = num(game.settings.get(MOD, "playerScale"), 1) || 1; } catch (e) { scale = 1; }
     const roll = Panels.canRoll(scene); const edit = Panels.canEdit();
-    const anySpk = groups.some(g => (g.sections ? g.sections.flatMap(x => x.views) : g.views).some(v => v.speaker));
+    const anySpk = groups.some(g => g.views.some(v => v.speaker));
     el.className = `on pos-${POS} frame-${st.frame} ratio-${st.ratio} name-${st.names} font-${st.font} nmbg-${st.nmBg} nmw-${st.nmW} nms-${st.nmSize}${st.nmBg !== "auto" || st.nmTc !== PAN_DEFAULT.nmTc ? " nmtc" : ""}${st.theme ? ` theme-${st.theme}` : ""}${st.bg ? " with-bg" : ""}${st.dim && anySpk ? " has-speaker" : ""}${isGM ? " gm" : " player"}${st.groups ? " with-groups" : ""}${merged ? " merged" : ""}${edit ? " editable" : ""}${roll ? " can-roll" : ""}`;
     el.style.cssText = `--pm-nbg:${col(st.nmBgc) || PAN_DEFAULT.nmBgc};--pm-ntc:${col(st.nmTc) || PAN_DEFAULT.nmTc};${st.theme ? "" : `--pm-acc:${col(st.accent) || PAN_DEFAULT.accent};`}--pm-bw:${num(st.border, 2)}px;--pm-radius:${num(st.radius, 10)}px;--pm-gap:${num(st.gap, 6)}px;--pp-gap:${num(st.gap, 6)}px;--pm-base:${Math.round(num(st.size, 96) * scale)}px`;
     const card = v => `<div class="pm-card${v.speaker ? " speaker" : ""}${v.hidePortrait ? " masked" : ""}${v.revealed ? "" : " unknown"}" data-id="${v.id}"${v.cat && col(v.cat.color) ? ` style="--pm-cc:${v.cat.color};${v.cat.font && FONT_CSS[v.cat.font] ? `--pm-nfont:${FONT_CSS[v.cat.font]};` : ""}"` : ""}><div class="pm-frame"><div class="pm-img">${portraitHTML(v)}</div><div class="pm-mask"><i class="fa-solid fa-question"></i></div><div class="pm-name"><span>${esc(v.name)}</span></div></div></div>`;
@@ -171,7 +197,7 @@ export class Panels {
       (le bord décoratif d'un bloc ne répond pas au sondage, son centre oui) ; les fenêtres ne comptent pas, elles se déplacent */
   static topBlocks(B) { const out = []; const seen = new Set(); const bars = ["interface", "ui-top", "ui-left", "ui-right", "ui-middle", "ui-bottom"];
     for (let x = B.l + 6; x < B.W - B.r - 4; x += 30) for (const y of [10, 28, 46, 70, 96]) {
-      for (const e of document.elementsFromPoint(x, y)) { if (e.tagName === "HTML" || e.tagName === "BODY" || e.id === "board" || e.id === "interface" || e.closest("#pm-panels, #pm-stage, #pm-menu, #pm-quick, #pause")) continue;
+      for (const e of document.elementsFromPoint(x, y)) { if (e.tagName === "HTML" || e.tagName === "BODY" || e.id === "board" || e.id === "interface" || e.closest("#pm-panels, #pm-stage, #pm-menu, #pause")) continue;
         if (e.closest(".window-app") || e.closest(".application")?.querySelector(":scope > .window-header")) break;
         let b = e; while (b.parentElement && !bars.includes(b.parentElement.id) && b.parentElement !== document.body && b.parentElement.getBoundingClientRect().height <= 140) b = b.parentElement;
         if (!seen.has(b)) { seen.add(b); const br = b.getBoundingClientRect(); if (br.top < 120 && br.height <= 160 && br.width < B.W * .8) out.push(br); } break; } }
@@ -206,7 +232,7 @@ export class Panels {
   static dock(gid) { if (game.user.isGM) return Panels.setPanel(gid, { pos: null }); Panels.setLocal(gid, { pos: undefined }); Panels.refresh(); }
   /* sous-groupes */
   static setFocus(id) { if (Panels._focus === id) return; Panels._focus = id; document.querySelectorAll("#pm-panels .pm-panel").forEach(p => p.classList.toggle("focus", p.dataset.group === id)); }
-  static pagesOf(gid) { const s = getScene(); return Panels.build(s, getData(), Panels.myLocal(s)).find(x => x.id === gid) || null; }
+  static pagesOf(gid) { const s = readScene(); return Panels.build(s, readData(), Panels.myLocal(s)).find(x => x.id === gid) || null; }
   static step(gid, d) { if (!Panels.canRoll()) return false; const g = Panels.pagesOf(gid); if (!g || g.pages.length < 2) return false; const i = (g.cur + d + g.pages.length) % g.pages.length; Panels._rolled = { id: gid, d }; Panels.setPanel(gid, { sub: g.pages[i].id }); return true; }
   /* molette : il suffit de survoler le panneau ; on cumule le défilement (pavés tactiles) et on attend la fin du roulement avant le suivant */
   static onWheel(ev) {
@@ -248,7 +274,7 @@ export class Panels {
       e.pos ? { icon: "fa-thumbtack", label: "Remettre en place", fn: () => Panels.dock(gid) } : null,
       !isGM && e.personal ? { icon: "fa-user-gear", label: "Revenir à la disposition du MJ", fn: () => Panels.resetLocal(gid) } : null,
       isGM ? { sep: true } : null,
-      isGM && g ? { icon: "fa-table-cells-large", label: "Mode d'affichage…", hint: DISPLAYS[showOf(d, e.scene, gid)], fn: () => displayMenu(ev, gid) } : null,
+      isGM && g ? { icon: "fa-layer-group", label: "Affichage du groupe…", hint: DISPLAYS[showOf(d, e.scene, gid)], fn: () => displayMenu(ev, gid) } : null,
       isGM && g ? { icon: "fa-sliders", label: "Personnaliser le groupe…", fn: () => editGroup(gid) } : null,
       isGM ? { icon: "fa-gear", label: "Paramètres des panneaux…", fn: () => StyleApp.open("panels") } : null,
       isGM ? { icon: "fa-eye-slash", label: gid === ALL ? "Tout retirer de l'écran" : "Retirer ce groupe de l'écran", cls: "danger", fn: () => Panels.close(gid) } : null

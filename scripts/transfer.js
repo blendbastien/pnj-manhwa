@@ -34,7 +34,7 @@ async function merge(src, world, npcs = {}, cats = []) {
       at.set(s.key, g.id); if (s.members.length) r.first ||= g.id;
       for (const id of s.members) { if (!g.members.includes(id)) g.members.push(id); if (!d.npcs[id] && npcs[id]) d.npcs[id] = npcs[id]; ensureNpc(d, id); } } });
   if (world && !byWorld()) await setByWorld(true);
-  if (Manager.instance && r.first) { Manager.instance.groupId = r.first; Manager.instance.render(); }
+  if (Manager.instance && r.first) { Manager.instance.groupId = r.first; Manager.instance.q = ""; Manager.instance.render(); }
   return r;
 }
 const say = (r, more = "") => ui.notifications.info(`Portrait : ${r.made} groupe(s) créé(s), ${r.filled} complété(s)${more}.`);

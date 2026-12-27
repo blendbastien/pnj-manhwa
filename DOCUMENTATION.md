@@ -1,23 +1,51 @@
-# PNJ Manhwa 2.3 — Groupes & Scène
+# Guide du MJ · Portrait – Manhwa 4.8
 
-Groupes de PNJ (acteurs Foundry) et panneaux de portraits à l'écran des joueurs.
+## Choisir les personnages
 
-**2.3.1** — La scène passe sous l'interface de Foundry/Forge (barres et boutons de droite) : un grand groupe qui déborde ne bloque plus rien, les portraits restent derrière.
+Dans **Jetons**, ouvre **Portrait - Manhwa · Régie MJ**. Clique sur un groupe pour voir ses membres disponibles dans **Coulisses**. Les portraits déjà en scène restent en haut, même si tu changes de groupe. Le nombre sur chaque ligne indique combien de membres ce groupe affiche directement. Le point vert signale aussi les entrées de ses sous-groupes.
 
-**2.3.0** — **Thèmes d'apparence** (Apparence › Thème) : Doré — fantasy (cadres dorés, parchemin, Cinzel), Fenêtre système (bleu), Rouages — steampunk, Néon — cyberpunk, Velours — noblesse, Sang — dark fantasy, Sobre ; « Personnalisé » garde la couleur d'orateur au choix. Noms plus jamais bleutés : un nom pas encore révélé s'affiche en clair pour le MJ avec un petit œil barré. Noms longs : retour à la ligne dans le portrait (3 lignes max).
+- **+ Groupe** crée un groupe principal. Un clic droit sur son nom ou le bouton **…** ouvre le menu pour le personnaliser, créer un sous-groupe ou choisir le groupe par défaut.
+- **Personnaliser le groupe** permet de renommer le groupe, de régler sa couleur, de le rattacher à un autre groupe et de choisir le monde ou le public d’un groupe principal. Les sous-groupes suivent le monde et le public de leur parent.
+- **Par monde** active le classement alphabétique. Clique sur un monde pour le replier. Un clic droit permet de le renommer ou de l’exporter. Le tri et les mondes repliés sont propres à ton compte.
+- Dépose un acteur ou un dossier sur un groupe ou dans les coulisses. Tu peux aussi utiliser le bouton d’ajout à côté du nom du groupe. Dépose un portrait sur un autre groupe pour l’y ajouter sans le retirer de son groupe d’origine.
+- Pour changer l’ordre manuel, glisse un portrait sur un autre portrait des coulisses ou déplace les groupes dans la colonne de gauche. Le tri par monde donne la priorité à l’ordre alphabétique des groupes principaux.
+- **Importer** propose les dossiers d’acteurs, un fichier provenant d’un autre monde et l’export des groupes. L’import complète les groupes correspondants.
 
-**2.2.0** — refonte de la fenêtre MJ : boutons colorés (vert = afficher/révéler, rouge = retirer/supprimer, bleu = ajouter, violet = orateur), titres en gras, plus d'étiquettes ni de tri. **Groupes personnalisables** : couleur (pastilles ou sélecteur) et **zone d'écran** (bas, haut, gauche, droite, milieu — chaque zone a son propre emplacement). Bouton **Révéler tous les noms** / Cacher tous les noms du groupe. Une seule fenêtre **Modifier** par PNJ (nom affiché, image, cadrage, silhouette, nom visible). Croix de fermeture rétablie. Scène : barre de réglages intégrée à l'en-tête du panneau (au survol), plus d'icône bulle sur l'orateur (seulement le halo), portraits toujours au même format (corrige les images écrasées), noms toujours sur un fond sombre.
+## Diffuser et retirer
 
-**2.0.0** — refonte : **taille en pixels** (curseur dans l'en-tête de chaque panneau au survol, poignée en bas à droite, bandeau « À l'écran » dans la fenêtre), plus de pourcentages ni de molette ; **mode compact** par panneau (rectangles serrés sans espace, noms petits dans le portrait — pour mettre 50 PNJ à l'écran) ; **orateur** = liseré de la couleur d'accent et nom en évidence, les autres légèrement estompés — plus de brillance, plus d'animation, plus de filtres (c'est ce qui faisait briller certaines images) ; **mises en scène** : enregistrer ce qui est à l'écran (panneaux, tailles, positions, orateurs) sous un nom, recharger d'un clic ; **apparence** repliée dans un seul bloc (couleur, position, cadre, format, noms, police, taille par défaut, bord, arrondi, espace, fond, estompage, noms des groupes, étiquettes, titre) — les six thèmes sont remplacés par la couleur d'accent (l'ancien thème est converti) ; fenêtre simplifiée : œil sur chaque groupe = tout le groupe à l'écran, PNJ en grille de portraits avec les boutons au survol. Les joueurs gardent une disposition personnelle (déplacer, taille, compact, replier ; bouton ↺ pour revenir à celle du MJ).
+| Action | Effet |
+| --- | --- |
+| Clic sur une carte des coulisses | Fait entrer le personnage. La première entrée sur une scène vide démarre la diffusion. |
+| Micro ou double-clic sur la carte en scène | Donne ou retire la parole. Plusieurs micros peuvent être ouverts. |
+| Fin de parole | Coupe tous les micros et garde les portraits. |
+| Clic sur le compteur | Suspend ou reprend la diffusion. En pause, les joueurs ne voient plus les portraits. |
+| Faire entrer le groupe ou Masquer le groupe | Agit sur le groupe sélectionné et ses sous-groupes. |
+| Croix sur une carte en scène | Retire le personnage de la scène pour tous les groupes. |
+| Vider la scène | Retire toutes les entrées en conservant les groupes et leurs membres. |
+| Clic molette sur une carte de la régie | Retire le membre du groupe sélectionné. L’acteur Foundry est conservé. |
 
-- **Groupes** : créés dans la fenêtre (bouton *PNJ Manhwa* dans les contrôles de jetons, MJ seulement) ; un acteur peut être dans plusieurs groupes ; couleur et zone d'affichage, ordre manuel par glisser, recherche.
-- **Ajout** : glisser des acteurs depuis le répertoire vers la grille, ou « Ajouter des PNJ ».
-- **Nom caché par défaut** : les joueurs voient `???` tant que le nom n'est pas révélé (œil sur la carte). Alias et image de remplacement, portrait masquable (silhouette), cadrage (position + zoom).
-- **Orateurs** : plusieurs possibles ; bouton violet dans la fenêtre, ou clic MJ sur un portrait de la scène. Son doux facultatif.
-- Données dans les réglages du monde (conservées aux mises à jour).
+Un personnage peut appartenir à plusieurs groupes. S’il est déjà affiché par le premier, sélectionne le deuxième, puis fais un clic droit sur le portrait en scène et choisis **Afficher via**. Tu peux ensuite masquer le premier groupe sans faire disparaître le personnage. Le menu **Masquer pour** retire une seule de ces entrées.
 
+## Régler l’affichage
 
-## Changements
+Le sélecteur au-dessus de la scène s’applique à tout le monde. **En bas** aligne les personnages en pied. **Devant** les présente en panneaux. **Les deux** active volontairement les deux présentations.
 
-- **2.4.0** : groupes, PNJ, préréglages et scène : lecture et écriture sous verrou — deux modifications rapprochées (curseur pendant qu'une fenêtre de saisie est ouverte, deux MJ) ne s'effacent plus l'une l'autre.
-- **2.3.2** : polices fournies par Manhwa Sheet (plus de Google Fonts).
+Pour une exception, ouvre **… → Affichage du groupe**. Pour revenir au comportement commun, choisis **Hériter du parent** ou **Hériter du mode général**. Le réglage le plus proche dans l’arborescence s’applique.
+
+| Onglet de Paramètres | Réglages |
+| --- | --- |
+| Général | Prise de parole, son, disposition personnelle des joueurs, barre de macros, liste des joueurs et valeurs par défaut de « Montrer l’image ». |
+| En bas | Placement, taille, repli, cadres, reflets, noms et mise en avant des orateurs. |
+| Devant | Position, format des cartes, thèmes, noms, catégories, fusion et navigation des sous-groupes. |
+
+Les deux préférences individuelles, taille sur ce poste et volume de « Montrer l’image », restent accessibles dans les réglages Foundry de chaque utilisateur.
+
+Un clic droit sur le personnage donne accès à son nom, son image, sa silhouette, sa fiche et son recadrage. Dans **Personnaliser le portrait**, les curseurs de placement prévisualisent les changements sur ton écran pour les personnages en bas. **Enregistrer** les applique au monde. Fermer sans enregistrer annule l’aperçu.
+
+## Vérifier la vue des joueurs
+
+**Vue joueurs** montre le contenu public ou celui d’un joueur précis, en tenant compte des groupes MJ de Fiche Manhwa. Les noms non révélés restent masqués et les silhouettes ne dévoilent aucune image dans cet aperçu. Les dimensions, la page d’un panneau et les positions personnelles peuvent différer sur son écran.
+
+## Montrer une image
+
+Utilise **Montrer l’image** dans la barre de la régie pour régler les destinataires, les effets, les sons et la durée. Les fiches et les répertoires gardent leurs raccourcis. Les préréglages, les sons et l’historique existants sont conservés.

@@ -1,25 +1,39 @@
-# Portrait – Manhwa · Régie MJ
+# Portrait – Manhwa · 4.8.0
 
-**Version 4.7.0 pour Foundry VTT 13.** Ouvre Portrait depuis les contrôles de jetons avec un compte MJ. La régie réutilise les groupes, portraits et réglages de la version 4.6.0 sans migration.
+**Foundry VTT 13** · [Manifeste pour Forge](https://github.com/blendbastien/pnj-manhwa/releases/latest/download/module.json) · [Guide du MJ](DOCUMENTATION.md)
 
-## Utiliser la régie
+Ouvre **Jetons → Portrait - Manhwa · Régie MJ**. La colonne **Groupes**, les portraits en scène et les **Coulisses** sont réunis dans une seule fenêtre. Tu peux changer de groupe pendant un dialogue sans perdre de vue les personnages qui parlent.
 
-- Dans **Coulisses**, choisis un groupe, puis clique sur un portrait pour le faire entrer. La recherche ignore les accents. Tu peux aussi déposer des acteurs ou un dossier dans cette zone.
-- Le **micro** donne ou retire la parole. Plusieurs personnages peuvent parler ensemble. **Fin de parole** éteint les micros.
-- La **croix** retire un personnage de la scène pour tous ses groupes. Pour le retirer d'un seul groupe à l'écran, sélectionne ce groupe puis fais un clic droit sur le portrait. Les acteurs sont conservés.
-- **Faire entrer le groupe** et **Masquer le groupe** concernent le groupe sélectionné et ses sous-groupes. **Vider la scène** retire tous les portraits de l'écran.
-- En haut, clique sur le compteur pour suspendre la diffusion. Tu peux alors préparer les entrées dans la régie et cliquer sur le bouton de lecture pour reprendre. Sur une scène vide initiale, la première entrée déclenche la diffusion.
-- **Vue joueurs** permet de vérifier les noms et silhouettes en public ou pour un joueur choisi. Cet aperçu local montre le contenu de la disposition commune. Les pages, le placement et la taille sur le poste du joueur peuvent différer.
-- Les trois modes règlent l'affichage général. Le menu **…** donne accès aux exceptions par groupe. Le clic droit sur un portrait ouvre ses réglages.
-- **Groupes** retrouve la vue classique avec l'arborescence, les mondes et l'import. Le bouton **Régie** ramène à la scène.
+## Préparer une scène
 
-## Installation et mise à jour
+1. Crée un groupe avec **+ Groupe** ou ouvre **Importer**. Glisse des acteurs ou un dossier sur son nom.
+2. Clique sur un portrait dans les coulisses pour le faire entrer. Utilise le micro pour lui donner la parole, la croix pour le faire sortir.
+3. Choisis **En bas**, **Devant** ou **Les deux** au-dessus des portraits. Pour une exception, ouvre **… → Affichage du groupe**.
+4. Clique sur le compteur pour suspendre la diffusion. Prépare les prochaines entrées, puis reprends avec le bouton de lecture. **Vue joueurs** permet de vérifier ce qui est visible pour le public ou pour un joueur.
 
-Si **Portrait - Manhwa** est déjà installé, mets le module à jour puis relance le monde. Pour une installation par URL, utilise le [manifeste officiel](https://github.com/blendbastien/pnj-manhwa/releases/latest/download/module.json). Le module conserve son identifiant `pnj-manhwa`.
+## Retrouver ses réglages
 
-Les commandes de scène agissent sur le monde ouvert. La recherche, le choix du groupe et l’aperçu restent locaux. Pour retrouver les commandes précédentes, clique sur **Groupes** dans la barre du haut.
+- **Paramètres** ouvre les onglets **Général**, **En bas** et **Devant**. Le raccourci des réglages Foundry mène à la même fenêtre.
+- Un clic droit sur un portrait ouvre le même menu depuis la régie, le bandeau ou un panneau. **Personnaliser le portrait** permet de régler sa position et sa taille avec un aperçu local avant validation.
+- **Montrer l’image** se trouve dans la barre de la régie, sur les fiches et dans les menus des répertoires. Le raccourci clavier reste disponible.
 
-## Changements
+## Mise à jour
+
+Mets à jour le module existant et relance le monde. L’identifiant `pnj-manhwa`, les groupes, les appartenances, les réglages MJ, les images et les préférences des joueurs restent en place. Aucun import de sauvegarde n’est nécessaire.
+
+## Nouveautés de la 4.8.0
+
+- L’arborescence des groupes remplace le sélecteur et la vue classique. Le tri par monde, les sous-groupes et les transferts sont accessibles pendant la diffusion.
+- Un personnage déjà en scène disparaît des coulisses de tous ses groupes. Un panneau fusionné ne montre chaque acteur qu’une fois.
+- La pause s’applique aussi aux menus et aux dépôts. Les portraits réutilisent leur image lors d’une rentrée rapide.
+- Le mode général se choisit dans la régie. Réinitialiser le style d’un affichage conserve le mode choisi.
+
+## Vérification de la régie depuis le dépôt
+
+Les tests simulent les services de Foundry et chargent les scripts et feuilles de style du module dans Chromium. Ils utilisent des portraits fictifs et ne nécessitent aucune connexion à un monde. Avec Python 3.10 ou plus récent et Playwright, installe Chromium avec `python -m playwright install chromium`, puis exécute `python tests/regie.py` depuis la racine du dépôt. La variable facultative `CHROMIUM_PATH` permet d'utiliser un navigateur déjà installé.
+
+<details>
+<summary>Historique des versions précédentes</summary>
 
 - **4.7.0** — Régie MJ, accès à la vue classique et aperçu par joueur. Les cartes conservent leurs images lors d'une prise de parole. La scène regroupe les recalculs liés aux chargements d'images et aux sorties simultanées.
 - **4.6.0** : mode d'affichage en bouton dans la fenêtre (En bas / Devant / Les deux) et au clic droit de chaque groupe et sous-groupe ; Paramètres › « Disposition par défaut » : un encadré pour les portraits en bas, un pour ceux de devant ; images nettes (la 4.5.0 les rendait molles).
@@ -39,24 +53,4 @@ Les commandes de scène agissent sur le monde ouvert. La recherche, le choix du 
 - **2.4.0** : groupes, PNJ, préréglages et scène : lecture et écriture sous verrou — deux modifications rapprochées (curseur pendant qu'une fenêtre de saisie est ouverte, deux MJ) ne s'effacent plus l'une l'autre.
 - **2.3.2** : polices fournies par Manhwa Sheet (plus de Google Fonts).
 
-## Anciennes notes de la version 2.3
-
-Groupes de PNJ (acteurs Foundry) et panneaux de portraits à l'écran des joueurs.
-
-**2.3.1** — La scène passe sous l'interface de Foundry/Forge (barres et boutons de droite) : un grand groupe qui déborde ne bloque plus rien, les portraits restent derrière.
-
-**2.3.0** — **Thèmes d'apparence** (Apparence › Thème) : Doré — fantasy (cadres dorés, parchemin, Cinzel), Fenêtre système (bleu), Rouages — steampunk, Néon — cyberpunk, Velours — noblesse, Sang — dark fantasy, Sobre ; « Personnalisé » garde la couleur d'orateur au choix. Noms plus jamais bleutés : un nom pas encore révélé s'affiche en clair pour le MJ avec un petit œil barré. Noms longs : retour à la ligne dans le portrait (3 lignes max).
-
-**2.2.0** — refonte de la fenêtre MJ : boutons colorés (vert = afficher/révéler, rouge = retirer/supprimer, bleu = ajouter, violet = orateur), titres en gras, plus d'étiquettes ni de tri. **Groupes personnalisables** : couleur (pastilles ou sélecteur) et **zone d'écran** (bas, haut, gauche, droite, milieu — chaque zone a son propre emplacement). Bouton **Révéler tous les noms** / Cacher tous les noms du groupe. Une seule fenêtre **Modifier** par PNJ (nom affiché, image, cadrage, silhouette, nom visible). Croix de fermeture rétablie. Scène : barre de réglages intégrée à l'en-tête du panneau (au survol), plus d'icône bulle sur l'orateur (seulement le halo), portraits toujours au même format (corrige les images écrasées), noms toujours sur un fond sombre.
-
-**2.0.0** — refonte : **taille en pixels** (curseur dans l'en-tête de chaque panneau au survol, poignée en bas à droite, bandeau « À l'écran » dans la fenêtre), plus de pourcentages ni de molette ; **mode compact** par panneau (rectangles serrés sans espace, noms petits dans le portrait — pour mettre 50 PNJ à l'écran) ; **orateur** = liseré de la couleur d'accent et nom en évidence, les autres légèrement estompés — plus de brillance, plus d'animation, plus de filtres (c'est ce qui faisait briller certaines images) ; **mises en scène** : enregistrer ce qui est à l'écran (panneaux, tailles, positions, orateurs) sous un nom, recharger d'un clic ; **apparence** repliée dans un seul bloc (couleur, position, cadre, format, noms, police, taille par défaut, bord, arrondi, espace, fond, estompage, noms des groupes, étiquettes, titre) — les six thèmes sont remplacés par la couleur d'accent (l'ancien thème est converti) ; fenêtre simplifiée : œil sur chaque groupe = tout le groupe à l'écran, PNJ en grille de portraits avec les boutons au survol. Les joueurs gardent une disposition personnelle (déplacer, taille, compact, replier ; bouton ↺ pour revenir à celle du MJ).
-
-- **Groupes** : créés dans la fenêtre (bouton *PNJ Manhwa* dans les contrôles de jetons, MJ seulement) ; un acteur peut être dans plusieurs groupes ; couleur et zone d'affichage, ordre manuel par glisser, recherche.
-- **Ajout** : glisser des acteurs depuis le répertoire vers la grille, ou « Ajouter des PNJ ».
-- **Nom caché par défaut** : les joueurs voient `???` tant que le nom n'est pas révélé (œil sur la carte). Alias et image de remplacement, portrait masquable (silhouette), cadrage (position + zoom).
-- **Orateurs** : plusieurs possibles ; bouton violet dans la fenêtre, ou clic MJ sur un portrait de la scène. Son doux facultatif.
-- Données dans les réglages du monde (conservées aux mises à jour).
-
-## Vérification de la régie depuis le dépôt
-
-Les tests simulent les services de Foundry et chargent les scripts et feuilles de style du module dans Chromium. Ils utilisent des portraits fictifs et ne nécessitent aucune connexion à un monde. Avec Python 3.10 ou plus récent et Playwright, installe Chromium avec `python -m playwright install chromium`, puis exécute `python tests/regie.py` depuis la racine du dépôt. La variable facultative `CHROMIUM_PATH` permet d'utiliser un navigateur déjà installé.
+</details>

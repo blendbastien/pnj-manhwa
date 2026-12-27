@@ -1,8 +1,10 @@
-/* Portrait - Manhwa 4.1 — réglages : fenêtre Paramètres (pour toute la scène), Personnaliser un groupe, Personnaliser un portrait.
+/* Portrait - Manhwa — réglages : fenêtre Paramètres (pour toute la scène), Personnaliser un groupe, Personnaliser un portrait.
    Fenêtre Paramètres : chaque curseur se voit tout de suite à l'écran (aperçu local), et s'enregistre au lâcher. */
-import { MOD, LOOK_DEFAULT, LOOK_CHOICES, NAME_FONTS, PAN_DEFAULT, PAN_CHOICES, DISPLAYS, uid, getData, updateData, getScene, updateScene, ensureNpc, esc, descendants, pathOf, gmGroupList } from "./main.js";
+import { MOD, GM_SETTINGS, readScene, readData, LOOK_DEFAULT, LOOK_CHOICES, NAME_FONTS, PAN_DEFAULT, PAN_CHOICES, DISPLAYS, uid, getData, updateData, getScene, updateScene, ensureNpc, esc, descendants, pathOf, gmGroupList } from "./main.js";
 import { Stage } from "./stage.js";
 import { Panels } from "./panels.js";
+import { portraitSliders, bindPortraitPreview } from "./quick.js";
+import { byWorld, setByWorld } from "./manager.js";
 
 const AppV2 = foundry.applications.api.ApplicationV2;
 const DialogV2 = foundry.applications.api.DialogV2;
@@ -10,15 +12,17 @@ const FP = () => foundry.applications.apps.FilePicker.implementation;
 const fa = i => `<i class="fa-solid ${i}"></i>`;
 /* [clé, libellé, type, min, max, pas, unité] — type : r (curseur), c (couleur), b (case), s (liste) */
 const SECTIONS = [
-  ["Emplacements et noms seuls", "fa-table-columns", "#8fd3ff", [["count", "Emplacements fixes : nombre (0 = selon la place)", "r", 0, 12, 1, ""], ["slotW", "Emplacements fixes : largeur", "r", 100, 700, 10, "px"], ["fold", "Noms seulement : chacun se déplie en cliquant sur son nom", "b"], ["foldOpen", "Noms seulement : un personnage pris dans la colonne arrive déplié", "b"], ["side", "Marge à gauche", "r", 0, 500, 5, "px"]]],
+  ["Disposition", "fa-person", "#86e1c8", [["align", "Placement", "p"], ["slotH", "Hauteur", "r", 15, 95, 1, "%"], ["gap", "Écart", "r", -200, 160, 2, "px"], ["y", "Depuis le bas", "r", 0, 400, 5, "px"], ["layout", "Rangement", "s"]]],
+  ["Emplacements et repli", "fa-table-columns", "#8fd3ff", [["count", "Cases fixes (0 = automatique)", "r", 0, 12, 1, ""], ["slotW", "Largeur des cases", "r", 100, 700, 10, "px"], ["fold", "Afficher le nom seul et déplier le portrait au clic", "b"], ["foldOpen", "Déplier à l’arrivée depuis la colonne", "b"], ["side", "Marge à gauche", "r", 0, 500, 5, "px"]]],
   ["Cadre", "fa-vector-square", "#bfe6ff", [["frame", "Cadre", "s"], ["radius", "Arrondi", "r", 0, 60, 1, "px"], ["frW", "Épaisseur", "r", 0, 12, 1, "px"], ["frColor", "Couleur", "c"], ["frOp", "Opacité du cadre", "r", 0, 100, 5, "%"], ["frGlow", "Lueur", "r", 0, 100, 5, "%"], ["frBg", "Fond derrière l'image", "r", 0, 95, 5, "%"]]],
   ["Miroir", "fa-water", "#9fd8e8", [["mirror", "Reflet au sol", "b"], ["mirrorH", "Hauteur du reflet", "r", 0, 25, 1, "%"], ["mirrorOp", "Opacité du reflet", "r", 0, 70, 1, "%"]]],
   ["Personnages", "fa-person", "#ffd38a", [["spriteFit", "Image", "s"], ["boxAR", "Rempli : forme des cases (largeur en % de la hauteur)", "r", 40, 160, 5, "%"], ["spriteY", "Décalage haut / bas", "r", -200, 200, 2, "px"]]],
-  ["Orateur et les autres", "fa-microphone", "#ff9ec7", [["accent", "Couleur de l'orateur", "c"], ["glow", "Lueur de l'orateur", "r", 0, 100, 5, "%"], ["sink", "Les autres s'enfoncent de", "r", 0, 30, 1, "%"], ["op", "Opacité de ceux qui ne parlent pas", "r", 0, 100, 5, "%"], ["idleOp", "Opacité de tous quand personne ne parle", "r", 0, 100, 5, "%"], ["dim", "Les autres assombris de", "r", 0, 80, 5, "%"], ["sc", "Taille des autres", "r", 60, 100, 1, "%"], ["dur", "Vitesse des changements", "r", 0, 1500, 50, " ms"]]],
+  ["Prise de parole", "fa-microphone", "#ff9ec7", [["accent", "Couleur de l'orateur", "c"], ["glow", "Lueur de l'orateur", "r", 0, 100, 5, "%"], ["sink", "Retrait des autres portraits", "r", 0, 30, 1, "%"], ["op", "Opacité de ceux qui ne parlent pas", "r", 0, 100, 5, "%"], ["idleOp", "Opacité de tous quand personne ne parle", "r", 0, 100, 5, "%"], ["dim", "Assombrissement des autres", "r", 0, 80, 5, "%"], ["sc", "Taille des autres", "r", 60, 100, 1, "%"], ["dur", "Durée des transitions", "r", 0, 1500, 50, " ms"]]],
   ["Noms", "fa-signature", "#c9b6ff", [["nmPos", "Position", "s"], ["nmFont", "Police", "s"], ["nmSize", "Taille", "r", 10, 48, 1, "px"], ["nmColor", "Couleur", "c"], ["nmPlate", "Trait fin sous le nom", "b"], ["nmOp", "Opacité", "r", 0, 100, 5, "%"], ["nmX", "Décalage gauche / droite", "r", -200, 200, 2, "px"], ["nmY", "Décalage haut / bas", "r", -200, 200, 2, "px"], ["nmOthers", "Nom de ceux qui ne parlent pas", "b"]]]
 ];
 /* 4.4 — onglet Panneaux : mêmes champs, rangés dans scene.pan.style ; t = texte */
 const PAN_SECTIONS = [
+  ["Disposition", "fa-table-cells-large", "#86e1c8", [["position", "Placement", "p"], ["size", "Taille", "r", 40, 240, 4, "px"], ["gap", "Écart", "r", 0, 24, 1, "px"], ["compact", "Panneaux compacts", "b"]]],
   ["Affichage", "fa-table-cells-large", "#8fd3ff", [["title", "Titre au-dessus des panneaux", "t"], ["fit", "Réduire les panneaux pour qu'ils tiennent à l'écran", "b"]]],
   ["Thème", "fa-palette", "#ffd38a", [["theme", "Thème", "s"], ["accent", "Couleur d'accent (thème Personnalisé)", "c"], ["bg", "Fond des panneaux", "b"], ["groups", "Titre des groupes", "b"]]],
   ["Cadres", "fa-vector-square", "#bfe6ff", [["frame", "Forme", "s"], ["ratio", "Proportions", "s"], ["border", "Bordure", "r", 0, 8, 1, "px"], ["radius", "Arrondi", "r", 0, 40, 1, "px"]]],
@@ -27,89 +31,264 @@ const PAN_SECTIONS = [
   ["Panneau unique", "fa-object-group", "#9fd8e8", [["merge", "Réunir tous les groupes dans un seul panneau", "s"], ["mergeAt", "Automatique : au-delà de", "r", 2, 60, 1, " portraits"], ["separators", "Séparer les groupes dans le panneau unique", "b"]]],
   ["Sous-groupes", "fa-layer-group", "#a8e6a1", [["subMode", "Défilement", "s"]]]
 ];
-/* 4.6 — « Disposition par défaut » : deux encadrés toujours visibles en haut, un par mode ; p = boutons de placement */
-const BOXES = [
-  ["vn", "En bas (mode VN)", "fa-person", [["align", "Placement", "p"], ["slotH", "Hauteur", "r", 15, 95, 1, "%"], ["gap", "Écart", "r", -200, 160, 2, "px"], ["y", "Depuis le bas", "r", 0, 400, 5, "px"], ["layout", "Rangement", "s"]]],
-  ["panels", "Devant", "fa-table-cells-large", [["position", "Placement", "p"], ["size", "Taille", "r", 40, 240, 4, "px"], ["gap", "Écart", "r", 0, 24, 1, "px"], ["compact", "Panneaux compacts", "b"]]]
-];
+/* Paramètres de la régie. Chaque onglet n'affiche que les champs qu'il modifie. */
 const PLACES = { align: { left: "Gauche", center: "Centre", right: "Droite" }, position: { left: "Gauche", top: "Haut", middle: "Milieu", bottom: "Bas", right: "Droite" } };
-const ALL_FIELDS = scope => [...BOXES.find(b => b[0] === scope)[3], ...(scope === "panels" ? PAN_SECTIONS : SECTIONS).flatMap(s => s[3])];
-const panChoices = k => ({ ...PAN_CHOICES, font: NAME_FONTS })[k] || {};
-/* lu à l'usage (et pas au chargement) : main.js n'a pas encore fini de se charger quand ce fichier est lu */
-const choices = k => ({ ...LOOK_CHOICES, nmFont: NAME_FONTS })[k] || {};
-const castVal = (type, el) => type === "b" ? el.checked : type === "r" ? Number(el.value) : type === "t" ? el.value.trim() : el.value;
+const GENERAL = [
+  ["Prise de parole", "fa-microphone", "#86e1c8", ["gmClickSpeaker", "sound", "soundVolume"]],
+  ["Panneaux des joueurs", "fa-users", "#b9d1ff", ["personalLayout"]],
+  ["Interface Foundry", "fa-desktop", "#d9bce9", ["hideHotbar", "hidePlayers"]],
+  ["Montrer l’image", "fa-image", "#ffd38a", ["xSelf", "xDim", "xBlur", "xSfxDir"]]
+];
+// Les imports de main.js sont disponibles après le démarrage du module.
+const choices = k => k === "nmFont" ? NAME_FONTS : LOOK_CHOICES[k];
+const options = (scope, k) => scope === "general" ? GM_SETTINGS[k].choices
+  : scope === "panels" ? (k === "font" ? NAME_FONTS : PAN_CHOICES[k]) : choices(k);
+const styleOf = (scope, s = readScene()) => scope === "panels" ? s.pan.style : s.style.look;
+const engine = scope => scope === "panels" ? Panels : Stage;
+const castVal = el => el.type === "checkbox" ? el.checked : el.type === "range" ? Number(el.value) : el.value.trim();
+const printVal = (k, v, unit) => k === "soundVolume" ? `${Math.round(100 * v)}%` : `${v}${unit}`;
+function generalField(k) {
+  const { name, range, type, choices } = GM_SETTINGS[k];
+  return range ? [k, name, "r", range.min, range.max, range.step] : [k, name, type === Boolean ? "b" : choices ? "s" : "t"];
+}
+
+function fieldHTML(scope, spec) {
+  const [k, label, t, min, max, step, unit = ""] = scope === "general" ? generalField(spec) : spec;
+  const v = scope === "general" ? game.settings.get(MOD, k) : styleOf(scope)[k];
+  const attrs = `data-sc="${scope}" data-k="${k}" data-t="${t}"`;
+  const name = `<span>${esc(label)}</span>`;
+  if (t === "p") {
+    const buttons = Object.entries(PLACES[k]).map(([a, n]) =>
+      `<button type="button" data-a="place" data-p="${k}" data-v="${a}" aria-pressed="${a === v}">${esc(n)}</button>`).join("");
+    return `<div class="pm-f">${name}<span class="pm-seg" role="group" aria-label="${esc(label)}">${buttons}</span></div>`;
+  }
+  if (k === "sound") return `<div class="pm-f"><label for="pm-sound">${esc(label)}</label><div class="pm-path">
+    <input id="pm-sound" type="text" ${attrs} value="${esc(v)}" placeholder="Aucun son">
+    <button type="button" data-a="sound" aria-label="Choisir le fichier audio">${fa("fa-folder-open")}</button></div></div>`;
+  if (t === "b") return `<label class="pm-f cb"><input type="checkbox" ${attrs}${v ? " checked" : ""}>${name}</label>`;
+  if (t === "r") return `<label class="pm-f range">${name}<input type="range" ${attrs} data-unit="${unit}" min="${min}" max="${max}" step="${step}" value="${esc(v)}"><output>${esc(printVal(k, v, unit))}</output></label>`;
+  if (t === "t" || t === "c") return `<label class="pm-f">${name}<input type="${t === "c" ? "color" : "text"}" ${attrs} value="${esc(v)}"></label>`;
+  const list = Object.entries(options(scope, k)).map(([a,b]) => `<option value="${esc(a)}"${a === v ? " selected" : ""}>${esc(b)}</option>`).join("");
+  return `<label class="pm-f">${name}<select ${attrs}>${list}</select></label>`;
+}
+
+function categoriesHTML() {
+  const rows = readData().cats.map(c => `<div class="pm-catrow" data-cat="${esc(c.id)}">
+    <input type="text" data-ck="name" aria-label="Nom de catégorie" value="${esc(c.name)}" placeholder="Nom">
+    <input type="color" data-ck="color" aria-label="Couleur" value="${esc(c.color || "#5ef0ff")}">
+    <select data-ck="font" aria-label="Police"><option value="">Police des panneaux</option>${Object.entries(NAME_FONTS).map(([a, b]) => `<option value="${a}"${a === c.font ? " selected" : ""}>${esc(b)}</option>`).join("")}</select>
+    <button type="button" data-a="catdel" aria-label="Supprimer la catégorie ${esc(c.name)}">${fa("fa-trash")}</button>
+  </div>`).join("");
+  return `<section class="pm-cats"><h4>${fa("fa-tags")} Catégories de portraits</h4>${rows}
+    <button type="button" data-a="catadd">${fa("fa-plus")} Ajouter une catégorie</button></section>`;
+}
 
 export class StyleApp extends AppV2 {
   static instance = null;
-  static DEFAULT_OPTIONS = { id: "pm-style", classes: ["pm-manager", "pm-styleapp"], window: { title: "Portrait — Paramètres", icon: "fa-solid fa-gear", resizable: true }, position: { width: 660, height: 760 } };
-  tab = "vn";
-  static open(tab = null) { if (!game.user.isGM) return; StyleApp.instance ??= new StyleApp(); if (tab === "panels" || tab === "vn") StyleApp.instance.tab = tab; StyleApp.instance.render(true); }
-  _onClose() { StyleApp.instance = null; Stage.preview(null); Panels.preview(null); }
-  sync() { if (this.rendered && !this._editing) this.render(); }
-  async _renderHTML() {
-    const pan = this.tab === "panels"; const sc = getScene();
-    const LS = { panels: { ...PAN_DEFAULT, ...(sc.pan.style || {}) }, vn: { ...LOOK_DEFAULT, ...(sc.style.look || {}) } };
-    const field = ([k, label, t, min, max, step, unit], scope) => { const L = LS[scope], ch = scope === "panels" ? panChoices : choices; const v = L[k];
-      if (t === "p") return `<div class="pm-f pick"><span>${esc(label)}</span><span class="pm-seg">${Object.entries(PLACES[k]).map(([a, n]) => `<a data-a="place" data-p="${k}" data-v="${a}" class="${a === v ? "on" : ""}">${esc(n)}</a>`).join("")}</span></div>`;
-      if (t === "t") return `<label class="pm-f"><span>${esc(label)}</span><input type="text" data-sc="${scope}" data-k="${k}" data-t="t" value="${esc(v || "")}"></label>`;
-      if (t === "r") return `<label class="pm-f"><span>${esc(label)}</span><input type="range" data-sc="${scope}" data-k="${k}" data-t="r" min="${min}" max="${max}" step="${step}" value="${v}"><output>${v}${unit}</output></label>`;
-      if (t === "c") return `<label class="pm-f"><span>${esc(label)}</span><input type="color" data-sc="${scope}" data-k="${k}" data-t="c" value="${esc(v)}"></label>`;
-      if (t === "b") return `<label class="pm-f cb"><input type="checkbox" data-sc="${scope}" data-k="${k}" data-t="b"${v ? " checked" : ""}><span>${esc(label)}</span></label>`;
-      return `<label class="pm-f"><span>${esc(label)}</span><select data-sc="${scope}" data-k="${k}" data-t="s">${Object.entries(ch(k)).map(([a, b]) => `<option value="${a}"${a === v ? " selected" : ""}>${esc(b)}</option>`).join("")}</select></label>`; };
-    /* catégories : une couleur (et une police) qu'on donne à un portrait dans « Personnaliser » ; elle souligne son cadre dans les panneaux */
-    const cats = getData().cats || [];
-    const catBox = pan ? `<section style="--sc:#ffb38a"><h4>${fa("fa-tags")} Catégories de portraits</h4>${cats.map(c => `<div class="pm-catrow" data-cat="${esc(c.id)}"><input type="text" data-ck="name" value="${esc(c.name || "")}" placeholder="Nom"><input type="color" data-ck="color" value="${esc(c.color || "#5ef0ff")}"><select data-ck="font"><option value="">Police des Paramètres</option>${Object.entries(NAME_FONTS).map(([a, b]) => `<option value="${a}"${a === c.font ? " selected" : ""}>${esc(b)}</option>`).join("")}</select><a data-a="catdel">${fa("fa-trash")}</a></div>`).join("")}
-      <div class="pm-catadd"><button data-a="catadd">${fa("fa-plus")}Ajouter une catégorie</button></div></section>` : "";
-    const cur = LS.panels.display; const schema = (id, L) => id === "vn" ? `<i class="scr"><b class="vn ${L.align}">${"<u></u>".repeat(4)}</b></i>` : `<i class="scr"><b class="pn ${L.position}">${"<u></u>".repeat(4)}</b></i>`;
-    const boxes = `<section class="pm-defs"><h4>${fa("fa-table-columns")} Disposition par défaut</h4><div class="pm-f pick wide"><span>Mode général</span><span class="pm-seg">${Object.entries(DISPLAYS).map(([k, n]) => `<a data-a="place" data-p="display" data-v="${k}" class="${k === cur ? "on" : ""}">${esc(n)}</a>`).join("")}</span></div>
-      <div class="pm-boxes">${BOXES.map(([id, n, ic, fs]) => `<div class="pm-box${cur === id || cur === "both" ? " on" : ""}"><header>${schema(id, LS[id])}<b>${fa(ic)} ${esc(n)}</b></header>${fs.map(f => field(f, id)).join("")}</div>`).join("")}</div></section>`;
-    return `<div class="pm-m pm-glass-app pm-sty">${boxes}<nav class="pm-stabs"><a data-a="tab" data-tab="vn" class="${pan ? "" : "on"}">${fa("fa-person")}En bas (mode VN)</a><a data-a="tab" data-tab="panels" class="${pan ? "on" : ""}">${fa("fa-table-cells-large")}Devant</a></nav>
-      ${(pan ? PAN_SECTIONS : SECTIONS).map(([n, ic, c, fs]) => `<section style="--sc:${c}"><h4>${fa(ic)} ${esc(n)}</h4>${fs.map(f => field(f, pan ? "panels" : "vn")).join("")}</section>`).join("")}${catBox}
-      <footer><button data-a="reset">${fa("fa-rotate-left")}Par défaut</button></footer></div>`;
+  static DEFAULT_OPTIONS = { id: "pm-style", classes: ["pm-manager", "pm-styleapp"], window: { title: "Portrait — Paramètres", icon: "fa-solid fa-gear", resizable: true }, position: { width: 610, height: 640 } };
+  tab = "general";
+  constructor(...args) {
+    // Foundry appelle le constructeur directement depuis son menu de configuration.
+    if (StyleApp.instance) return StyleApp.instance;
+    super(...args);
+    StyleApp.instance = this;
   }
-  _replaceHTML(r, c) { const top = c.querySelector(".pm-sty")?.scrollTop || 0; c.innerHTML = r; const b = c.querySelector(".pm-sty"); if (b) b.scrollTop = top; if (c.dataset.pmb) return; c.dataset.pmb = "1";
-    const unitOf = (k, sc) => ALL_FIELDS(sc).find(f => f[0] === k)?.[6] ?? "";
-    const show = (sc, k, v) => sc === "panels" ? Panels.preview({ [k]: v }) : Stage.preview({ [k]: v });
-    const save = (sc, k, v) => updateScene(s => { if (sc === "panels") s.pan.style = { ...PAN_DEFAULT, ...(s.pan.style || {}), [k]: v }; else s.style.look = { ...LOOK_DEFAULT, ...(s.style.look || {}), [k]: v }; });
-    c.addEventListener("input", ev => { const t = ev.target; if (!t.dataset.k) return; this._editing = true; const v = castVal(t.dataset.t, t); if (t.dataset.t === "r") t.nextElementSibling.textContent = `${v}${unitOf(t.dataset.k, t.dataset.sc)}`; show(t.dataset.sc, t.dataset.k, v); });
-    c.addEventListener("change", async ev => { const t = ev.target;
-      if (t.dataset.ck) { const id = t.closest("[data-cat]")?.dataset.cat; const k = t.dataset.ck, v = t.value; await updateData(d => { const x = (d.cats || []).find(y => y.id === id); if (!x) return false; x[k] = k === "name" ? v.trim() : v; }); return; }
-      if (!t.dataset.k) return; const v = castVal(t.dataset.t, t); show(t.dataset.sc, t.dataset.k, v); await save(t.dataset.sc, t.dataset.k, v); this._editing = false; });
-    c.addEventListener("click", async ev => { const b = ev.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a;
-      if (a === "place") { const k = b.dataset.p, v = b.dataset.v, sc = k === "align" ? "vn" : "panels"; this._editing = false; if (sc === "panels" && Panels._preview) delete Panels._preview[k]; if (sc === "vn" && Stage._preview) delete Stage._preview[k]; return save(sc, k, v); }
-      if (a === "tab") { if (this.tab === b.dataset.tab) return; this.tab = b.dataset.tab; this._editing = false; return this.render(); }
-      if (a === "catadd") return updateData(d => { d.cats ||= []; d.cats.push({ id: uid(), name: "", color: "#5ef0ff", font: "", icon: "fa-tag" }); });
-      if (a === "catdel") { const id = b.closest("[data-cat]")?.dataset.cat; return updateData(d => { d.cats = (d.cats || []).filter(x => x.id !== id); for (const n of Object.values(d.npcs || {})) if (n.cat === id) n.cat = ""; }); }
-      if (a === "reset") { const pan = this.tab === "panels"; const ok = await DialogV2.confirm({ window: { title: "Paramètres par défaut" }, classes: ["pm-dialog"], content: `<p>Remettre par défaut tous les paramètres ${pan ? "des panneaux" : "des personnages en bas de l'écran"} ?</p>`, rejectClose: false }).catch(() => false); if (!ok) return;
-        if (pan) { Panels.preview(null); await updateScene(s => { s.pan.style = { ...PAN_DEFAULT }; }); } else { Stage.preview(null); await updateScene(s => { s.style.look = { ...LOOK_DEFAULT }; }); } this.render(); } });
+  static open(tab = null) {
+    if (!game.user.isGM) return;
+    const app = StyleApp.instance ?? new StyleApp();
+    if (["general", "panels", "vn"].includes(tab)) app.tab = tab;
+    if (app.rendered) app.bringToFront();
+    return app.render(true);
+  }
+  _onClose() {
+    StyleApp.instance = null;
+    this.clearPreview();
+  }
+  clearPreview() {
+    cancelAnimationFrame(this._previewFrame);
+    this._editing = null;
+    if (Stage._preview) Stage.preview(null);
+    if (Panels._preview) Panels.preview(null);
+  }
+  // Une entrée en scène ou un changement d'orateur ne reconstruit pas le formulaire.
+  sync(key) {
+    if (!this.rendered) return;
+    if (key === "data") {
+      if (this.tab === "panels" && JSON.stringify(readData().cats) !== this._cats) this.render();
+      return;
+    }
+    const general = this.tab === "general";
+    if ((key === "general") !== general) return;
+    const scope = this.tab, current = general ? null : styleOf(scope);
+    if (!general && this._style === JSON.stringify(current)) return;
+    this._style = JSON.stringify(current);
+    for (const t of this.element.querySelectorAll(".pm-sty [data-k]")) {
+      const k = t.dataset.k;
+      if (t === this._editing || t.dataset.sc !== scope) continue;
+      const v = general ? game.settings.get(MOD, k) : current[k];
+      if (t.type === "checkbox") t.checked = !!v;
+      else t.value = String(v);
+      if (t.type === "range") t.nextElementSibling.textContent = printVal(k, v, t.dataset.unit);
+    }
+    for (const t of this.element.querySelectorAll(".pm-sty [data-p]")) {
+      if (current) t.setAttribute("aria-pressed", String(current[t.dataset.p] === t.dataset.v));
+    }
+  }
+  async _renderHTML() {
+    if (!game.user.isGM) return "";
+    const scope = this.tab;
+    const tabs = [["general", "Général", "fa-sliders"], ["vn", DISPLAYS.vn, "fa-person"], ["panels", DISPLAYS.panels, "fa-table-cells-large"]];
+    this._style = scope === "general" ? null : JSON.stringify(styleOf(scope));
+    this._cats = scope === "panels" ? JSON.stringify(readData().cats) : "";
+    const sections = scope === "general" ? GENERAL : scope === "panels" ? PAN_SECTIONS : SECTIONS;
+    return `<div class="pm-sty" data-scope="${scope}">
+      <nav class="pm-stabs" aria-label="Paramètres de la régie">
+        ${tabs.map(([k, label, ic]) => `<button type="button" data-a="tab" data-tab="${k}" aria-pressed="${scope === k}">${fa(ic)} ${esc(label)}</button>`).join("")}
+      </nav>
+      <div class="pm-options">
+        ${sections.map(([title, ic, color, fields]) => `<section style="--sc:${color}"><h4>${fa(ic)} ${esc(title)}</h4>${fields.map(f => fieldHTML(scope, f)).join("")}</section>`).join("")}
+        ${scope === "panels" ? categoriesHTML() : ""}
+        ${scope === "general" ? "" : `<button type="button" data-a="reset">${fa("fa-rotate-left")} Réinitialiser « ${esc(DISPLAYS[scope])} »</button>`}
+      </div>
+    </div>`;
+  }
+  _replaceHTML(markup, content) {
+    const prev = content.querySelector(".pm-sty");
+    const top = prev?.dataset.scope === this.tab ? prev.querySelector(".pm-options").scrollTop : 0;
+    content.innerHTML = markup;
+    const root = content.querySelector(".pm-sty");
+    if (!root) return;
+    root.querySelector(".pm-options").scrollTop = top;
+    root.addEventListener("input", ev => this.input(ev.target));
+    root.addEventListener("change", ev => this.change(ev.target));
+    root.addEventListener("click", ev => this.click(ev.target.closest("[data-a]")));
+  }
+  input(t) {
+    const { k, sc, unit } = t.dataset;
+    if (!k || !game.user.isGM) return;
+    this._editing = t;
+    const v = castVal(t);
+    if (t.type === "range") t.nextElementSibling.textContent = printVal(k, v, unit);
+    if (sc !== "general" && ["range", "color", "text"].includes(t.type)) {
+      cancelAnimationFrame(this._previewFrame);
+      this._previewFrame = requestAnimationFrame(() => {
+        if (this._editing === t && t.isConnected) engine(sc).preview({ [k]: v });
+      });
+    }
+  }
+  async saveGeneral(k, v) {
+    if (!game.user.isGM || !Object.hasOwn(GM_SETTINGS, k) || game.settings.get(MOD, k) === v) return;
+    try { await game.settings.set(MOD, k, v); }
+    catch (error) {
+      console.error(MOD, error);
+      ui.notifications.error("Impossible d’enregistrer ce réglage.");
+      this.sync("general");
+    }
+  }
+  change(t) {
+    if (!game.user.isGM) return;
+    const { k, sc, ck } = t.dataset;
+    if (ck) {
+      const id = t.closest("[data-cat]").dataset.cat;
+      // Un changement de nom ou de couleur conserve le focus du champ suivant.
+      return updateData(d => {
+        const cat = d.cats.find(c => c.id === id);
+        if (!cat) return false;
+        cat[ck] = t.value.trim();
+        this._cats = JSON.stringify(d.cats);
+      });
+    }
+    if (!k) return;
+    cancelAnimationFrame(this._previewFrame);
+    this._editing = null;
+    const v = castVal(t);
+    if (sc === "general") return this.saveGeneral(k, v);
+    const target = engine(sc);
+    const preview = target._preview;
+    target._preview = null;
+    if (styleOf(sc)[k] === v) {
+      if (preview) target.refresh();
+      return;
+    }
+    return updateScene(s => { styleOf(sc, s)[k] = v; });
+  }
+  async click(b) {
+    if (!b || !game.user.isGM) return;
+    const { a, p, v, tab } = b.dataset;
+    const scope = this.tab;
+    if (a === "tab" && scope !== tab) {
+      this.clearPreview();
+      this.tab = tab;
+      return this.render();
+    }
+    if (a === "place" && styleOf(scope)[p] !== v) return updateScene(s => { styleOf(scope, s)[p] = v; });
+    if (a === "sound") return new (FP())({
+      type: GM_SETTINGS.sound.filePicker, current: game.settings.get(MOD, "sound"),
+      callback: path => this.saveGeneral("sound", path)
+    }).render(true);
+    if (a === "catadd") return updateData(d => { d.cats.push({ id: uid(), name: "", color: "#5ef0ff", font: "", icon: "fa-tag" }); });
+    if (a === "catdel") {
+      const id = b.closest("[data-cat]").dataset.cat;
+      return updateData(d => {
+        d.cats = d.cats.filter(x => x.id !== id);
+        for (const n of Object.values(d.npcs || {})) if (n.cat === id) n.cat = "";
+      });
+    }
+    if (a === "reset" && scope !== "general") {
+      const ok = await DialogV2.confirm({ window: { title: "Paramètres par défaut" }, classes: ["pm-dialog"],
+        content: `<p>Réinitialiser la disposition et le style de « ${esc(DISPLAYS[scope])} » ?</p>`, rejectClose: false }).catch(() => false);
+      if (!ok) return;
+      this.clearPreview();
+      return updateScene(s => {
+        if (scope === "panels") s.pan.style = { ...PAN_DEFAULT, display: s.pan.style.display };
+        else s.style.look = { ...LOOK_DEFAULT };
+      });
+    }
   }
 }
 
+
+// Enregistrer uniquement les champs du dialogue. Le recadrage et les éventuels
+// réglages d’extensions ont leur propre cycle d’édition.
+function applyCustom(target, changes, keys) {
+  const { look, ...other } = changes;
+  Object.assign(target, other);
+  for (const key of keys) delete target.look[key];
+  Object.assign(target.look, look);
+}
+
 /* ── Personnaliser un groupe : nom, couleur, Groupe MJ, rattachement, et ses propres réglages d'affichage (vide = comme les Paramètres) ── */
-const G_KEYS = [["slotH", "Hauteur des personnages (% écran)", 15, 95, 1], ["gap", "Écart (px)", -200, 160, 2], ["count", "Emplacements fixes : nombre", 0, 12, 1], ["slotW", "Emplacements fixes : largeur (px)", 100, 700, 10]];
+const G_KEYS = [["slotH", "Hauteur des personnages (% écran)", 15, 95, 1], ["gap", "Écart (px)", -200, 160, 2], ["count", "Emplacements fixes : nombre", 0, 12, 1], ["slotW", "Largeur des cases (px)", 100, 700, 10]];
 const G_COLORS = [["frColor", "Couleur du cadre"], ["accent", "Couleur de l'orateur"]];
 const frameSelect = (name, cur, def) => `<select name="${name}"><option value="">Comme les Paramètres (${esc(choices("frame")[def] || def)})</option>${Object.entries(choices("frame")).map(([a, b]) => `<option value="${a}"${a === cur ? " selected" : ""}>${esc(b)}</option>`).join("")}</select>`;
 export async function editGroup(gid) {
   const d = getData(); const g = d.groups.find(x => x.id === gid); if (!g) return; const L = { ...LOOK_DEFAULT, ...(getScene().style.look || {}) }; const o = g.look || {};
-  const worlds = [...new Set(d.groups.map(x => x.world).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")); const banned = new Set([gid, ...descendants(d, gid).map(x => x.g.id)]); const GG = gmGroupList();
+  const worlds = [...new Set(d.groups.map(x => x.world).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")); const banned = new Set([gid, ...descendants(d, gid).map(x => x.g.id)]); const GG = [...gmGroupList()];
+  if (g.gmg && !GG.some(x => x.id === g.gmg)) GG.push({ id: g.gmg, name: "Groupe MJ indisponible (conservé)" });
   const content = `<div class="pm-form pm-edit2">
     <label><b>Nom</b><input type="text" name="name" value="${esc(g.name)}"></label>
     <div class="row"><label><b>Couleur</b><input type="color" name="color" value="${esc(g.color || "#9fb0d4")}"></label><label class="cb"><input type="checkbox" name="nocolor"${g.color ? "" : " checked"}> sans couleur</label></div>
-    ${g.parent ? "" : `<label><b>Réservé à un Groupe MJ</b><select name="gmg"><option value="">Tous les joueurs</option>${GG.map(x => `<option value="${x.id}"${g.gmg === x.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>`}
+    ${g.parent ? "" : `<label><b>Réservé à un Groupe MJ</b><select name="gmg"><option value="">Tous les joueurs</option>${GG.map(x => `<option value="${esc(x.id)}"${g.gmg === x.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>`}
     ${g.parent ? "" : `<label><b>Monde</b><input type="text" name="world" value="${esc(g.world)}" list="pm-worlds" placeholder="aucun"><datalist id="pm-worlds">${worlds.map(w => `<option value="${esc(w)}"></option>`).join("")}</datalist></label>`}
-    <label><b>Rattaché à</b><select name="parent"><option value="">— groupe principal —</option>${d.groups.filter(x => !banned.has(x.id)).map(x => `<option value="${x.id}"${g.parent === x.id ? " selected" : ""}>${esc(pathOf(d, x.id).join(" › "))}</option>`).join("")}</select></label>
-    ${`<div class="grid"><label><b>Mode d'affichage</b><select name="show"><option value="">${g.parent ? "Comme le groupe principal" : `Comme le mode général (${esc(DISPLAYS[getScene().pan.style.display])})`}</option>${Object.entries(DISPLAYS).map(([a, b]) => `<option value="${a}"${g.show === a ? " selected" : ""}>${esc(b)}</option>`).join("")}</select></label>
-      ${g.parent ? "" : `<label><b>Placement quand il est devant</b><select name="zone"><option value="">Comme les Paramètres (${esc(PAN_CHOICES.position[getScene().pan.style.position])})</option>${Object.entries(PAN_CHOICES.position).map(([a, b]) => `<option value="${a}"${g.zone === a ? " selected" : ""}>${esc(b)}</option>`).join("")}</select></label>`}</div>`}
+    <label><b>Rattaché à</b><select name="parent"><option value="">— groupe principal —</option>${d.groups.filter(x => !banned.has(x.id)).map(x => `<option value="${esc(x.id)}"${g.parent === x.id ? " selected" : ""}>${esc(pathOf(d, x.id).join(" › "))}</option>`).join("")}</select></label>
+    ${g.parent ? "" : `<label><b>Placement du panneau</b><select name="zone"><option value="">Comme les Paramètres (${esc(PAN_CHOICES.position[getScene().pan.style.position])})</option>${Object.entries(PAN_CHOICES.position).map(([a, b]) => `<option value="${a}"${g.zone === a ? " selected" : ""}>${esc(b)}</option>`).join("")}</select></label>`}
     <h5>Personnages en bas : réglages de ce groupe <small>(vide = comme les Paramètres)</small></h5>
-    <div class="grid">${G_KEYS.map(([k, n, mn, mx, st]) => `<label><b>${esc(n)}</b><input type="number" name="l.${k}" min="${mn}" max="${mx}" step="${st}" value="${o[k] ?? ""}" placeholder="${L[k]}"></label>`).join("")}
+    <div class="grid">${G_KEYS.map(([k, n, mn, mx, st]) => `<label><b>${esc(n)}</b><input type="number" name="l.${k}" min="${mn}" max="${mx}" step="${st}" value="${esc(o[k])}" placeholder="${esc(L[k])}"></label>`).join("")}
       ${G_COLORS.map(([k, n]) => `<label><b>${esc(n)}</b><span class="row"><input type="color" name="l.${k}" value="${esc(o[k] || L[k])}"><label class="cb"><input type="checkbox" name="x.${k}"${o[k] ? "" : " checked"}> comme les Paramètres</label></span></label>`).join("")}
       <label><b>Cadre</b>${frameSelect("l.frame", o.frame || "", L.frame)}</label></div></div>`;
   const r = await DialogV2.prompt({ window: { title: `Personnaliser — ${g.name}`, icon: "fa-solid fa-sliders" }, classes: ["pm-dialog"], position: { width: 520 }, content, rejectClose: false,
     ok: { label: "Enregistrer", icon: "fa-solid fa-check", callback: (ev, btn) => { const f = btn.form.elements; const look = {};
       for (const [k] of G_KEYS) { const v = f[`l.${k}`].value; if (v !== "") look[k] = Number(v); }
       for (const [k] of G_COLORS) if (!f[`x.${k}`].checked) look[k] = f[`l.${k}`].value; if (f["l.frame"].value) look.frame = f["l.frame"].value;
-      return { name: f.name.value.trim() || g.name, color: f.nocolor.checked ? "" : f.color.value, gmg: f.gmg ? f.gmg.value : g.gmg, parent: f.parent.value, world: f.world && !f.parent.value ? f.world.value.trim() : "", look, show: f.show ? f.show.value : (g.show || ""), zone: f.zone ? f.zone.value : (g.zone || "") }; } } }).catch(() => null);
-  if (!r) return; await updateData(dd => { const x = dd.groups.find(y => y.id === gid); if (!x) return false; Object.assign(x, r); if (x.parent) x.gmg = ""; });
+      return { name: f.name.value.trim() || g.name, color: f.nocolor.checked ? "" : f.color.value, gmg: f.gmg ? f.gmg.value : g.gmg, parent: f.parent.value, world: f.world && !f.parent.value ? f.world.value.trim() : "", look, zone: f.zone ? f.zone.value : (g.zone || "") }; } } }).catch(() => null);
+  if (!r) return;
+  await updateData(dd => {
+    const x = dd.groups.find(y => y.id === gid);
+    if (!x) return false;
+    applyCustom(x, r, [...G_KEYS, ...G_COLORS, ["frame"]].map(([key]) => key));
+    if (x.parent) x.gmg = "";
+  });
+  if (r.world && r.world !== g.world && !byWorld()) await setByWorld(true);
 }
 
 /* ── Personnaliser un portrait : nom affiché, image, sprite, emplacement fixe, taille, décalages, couleur du nom, cadre ── */
@@ -120,8 +299,8 @@ export async function editPortrait(id) {
     <label><b>Nom affiché</b><input type="text" name="alias" value="${esc(n.alias)}" placeholder="${esc(a?.name || "")}"></label>
     <label><b>Sprite (en pied, fond transparent)</b><span class="row"><input type="text" name="vnImg" value="${esc(n.vnImg || "")}" placeholder="vide = l'image du portrait"><button type="button" data-pick="vnImg">${fa("fa-folder-open")}</button></span></label>
     <label><b>Image du portrait</b><span class="row"><input type="text" name="img" value="${esc(n.img || "")}" placeholder="vide = l'image de l'acteur"><button type="button" data-pick="img">${fa("fa-folder-open")}</button></span></label>
-    <div class="grid"><label><b>Emplacement fixe</b><input type="number" name="slot" min="0" max="12" value="${o.slot || 0}"></label><label><b>Taille (%)</b><input type="number" name="scale" min="30" max="250" value="${o.scale ?? 100}"></label>
-      <label><b>Décalage gauche / droite (px)</b><input type="number" name="x" value="${o.x ?? 0}"></label><label><b>Décalage haut / bas (px)</b><input type="number" name="y" value="${o.y ?? 0}"></label>
+    <div class="grid">${portraitSliders(o)}</div>
+    <div class="grid">
       <label><b>Couleur du nom</b><span class="row"><input type="color" name="nmColor" value="${esc(o.nmColor || L.nmColor)}"><label class="cb"><input type="checkbox" name="xnm"${o.nmColor ? "" : " checked"}> par défaut</label></span></label>
       <label><b>Cadre</b>${frameSelect("frame", o.frame || "", L.frame)}</label>
       <label><b>Couleur du cadre</b><span class="row"><input type="color" name="frColor" value="${esc(o.frColor || L.frColor)}"><label class="cb"><input type="checkbox" name="xfr"${o.frColor ? "" : " checked"}> par défaut</label></span></label></div>
@@ -133,9 +312,11 @@ export async function editPortrait(id) {
     ok: { label: "Enregistrer", icon: "fa-solid fa-check", callback: (ev, btn) => { const f = btn.form.elements; const look = {};
       const num = k => Number(f[k].value) || 0; if (num("slot") > 0) look.slot = num("slot"); if (num("scale") && num("scale") !== 100) look.scale = num("scale"); if (num("x")) look.x = num("x"); if (num("y")) look.y = num("y");
       if (!f.xnm.checked) look.nmColor = f.nmColor.value; if (f.frame.value) look.frame = f.frame.value; if (!f.xfr.checked) look.frColor = f.frColor.value; if (f.noName.checked) look.noName = true;
-      if (o.crop) look.crop = o.crop;   /* 4.3 : le recadrage se règle dans sa propre fenêtre, on le garde */
       return { alias: f.alias.value.trim(), vnImg: f.vnImg.value.trim(), img: f.img.value.trim(), revealed: f.revealed.checked, hidePortrait: f.hidePortrait.checked, look, cat: f.cat ? f.cat.value : (n.cat || "") }; } },
-    render: (ev, dlg) => { const el = dlg.element; const pv = el.querySelector(".pv img");
+    render: (ev, dlg) => { const el = dlg.element; bindPortraitPreview(el, id); const pv = el.querySelector(".pv img");
       el.querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => { const inp = el.querySelector(`[name="${b.dataset.pick}"]`); new (FP())({ type: "image", current: inp.value, callback: p => { inp.value = p; if (b.dataset.pick === "vnImg" || !el.querySelector('[name="vnImg"]').value) pv.src = p; } }).render(true); })); } }).catch(() => null);
-  if (!r) return; await updateData(dd => { Object.assign(ensureNpc(dd, id), r); });
+  if (!r) { Stage.refresh(); return; }
+  await updateData(dd => {
+    applyCustom(ensureNpc(dd, id), r, ["slot", "scale", "x", "y", "nmColor", "frame", "frColor", "noName"]);
+  });
 }
